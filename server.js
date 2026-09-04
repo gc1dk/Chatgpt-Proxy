@@ -8,7 +8,7 @@ const { ChatGPTDriver, RESET_MARKER } = require('./chatgpt');
 
 const APP_VERSION = (require('./package.json').version || '0.0.0').replace(/^v/, '');
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const HOST = process.env.HOST || '0.0.0.0';
+const HOST = process.env.HOST || '127.0.0.1';
 const HEADED = process.env.HEADED === '1';
 const PROFILE = process.env.PROFILE || path.join(__dirname, 'profile');
 const TIMEOUT = parseInt(process.env.TIMEOUT || '300000', 10);

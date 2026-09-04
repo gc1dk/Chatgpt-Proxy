@@ -62,7 +62,7 @@
         </button>
         <button id="theme-toggle" class="icon-btn" title="Toggle theme" aria-label="Toggle theme">
           <svg id="icon-moon" viewBox="0 0 20 20" fill="currentColor"><path d="M15.875 10.625a5.875 5.875 0 0 1-7.5-7.5 6.625 6.625 0 1 0 7.5 7.5Z"/></svg>
-          <svg id="icon-sun" viewBox="0 0 20 20" fill="currentColor"><path d="M10 5a5 5 0 1 1 0 10 5 5 0 0 1 0-10Zm0-4a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0V2a1 1 0 0 1 1-1Zm0 14a1 1 0 0 1 1 1v1a1 1 0 1 1-2 0v-1a1 1 0 0 1 1-1Zm8-5a1 1 0 1 0 0-2h-1a1 1 0 1 0 0 2h1ZM3 10a1 1 0 1 0 0-2H2a1 1 0 1 0 0 2h1Zm13.66-6.36a1 1 0 0 1 .04 1.42l-.7.7a1 1 0 1 1-1.42-1.42l.7-.7a1 1 0 0 1 1.38 0ZM4.42 15.24a1 1 0 0 1 .04 1.42l-.7.7a1 1 0 1 1-1.42-1.42l.7-.7a1 1 0 0 1 1.38 0ZM17.66 16.66a1 1 0 0 1-1.42 1.42l-.7-.7a1 1 0 1 1 1.42-1.42l.7.7ZM4.42 4.76a1 1 0 0 1-1.42 1.42l-.7-.7a1 1 0 1 1 1.42-1.42l.7.7Z"/></svg>
+          <svg id="icon-sun" viewBox="0 0 20 20" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="10" cy="10" r="3" stroke="none"/><line x1="10" y1="1" x2="10" y2="4.5"/><line x1="10" y1="15.5" x2="10" y2="19"/><line x1="1" y1="10" x2="4.5" y2="10"/><line x1="15.5" y1="10" x2="19" y2="10"/><line x1="3.3" y1="3.3" x2="5.8" y2="5.8"/><line x1="14.2" y1="14.2" x2="16.7" y2="16.7"/><line x1="3.3" y1="16.7" x2="5.8" y2="14.2"/><line x1="14.2" y1="5.8" x2="16.7" y2="3.3"/></svg>
         </button>
       </div>
     </header>
@@ -93,13 +93,8 @@
             <span class="queue-info" id="queue-info"></span>
             <span class="rate-status" id="rate-status" hidden></span>
           </div>
-          <div class="attach-strip" id="attach-strip" hidden></div>
           <form class="composer" id="composer">
-            <button type="button" class="send-btn mic-btn" id="attach" aria-label="Attach images" title="Attach images (max 4, 6 MB each)">
-              <svg viewBox="0 0 20 20" fill="currentColor"><path d="M9.75 2.25a1.75 1.75 0 0 0-1.75 1.75v9.5a4 4 0 0 0 8 0v-8a.75.75 0 0 1 1.5 0v8a5.5 5.5 0 0 1-11 0V4a3.25 3.25 0 0 1 6.5 0v9.5a1.75 1.75 0 1 1-3.5 0V4a.75.75 0 0 1 1.5 0v9.5a.25.25 0 1 0 .5 0V4a1.75 1.75 0 0 0-1.75-1.75Z"/></svg>
-            </button>
-            <input type="file" id="attach-input" accept="image/*" multiple hidden>
-            <textarea id="input" rows="1" placeholder="Ask anything (paste or drop images too)" autocomplete="off"></textarea>
+            <textarea id="input" rows="1" placeholder="Ask anything..." autocomplete="off"></textarea>
             <button type="button" class="send-btn mic-btn" id="mic" aria-label="Voice input" title="Voice input" hidden>
               <svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 1.75a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0v-5a3 3 0 0 0-3-3ZM4.75 9.75a.75.75 0 0 1 1.5 0 3.75 3.75 0 0 0 7.5 0 .75.75 0 0 1 1.5 0 5.25 5.25 0 0 1-4.5 5.21v1.79h2.25a.75.75 0 0 1 0 1.5H7a.75.75 0 0 1 0-1.5h2.25v-1.79a5.25 5.25 0 0 1-4.5-5.21Z"/></svg>
             </button>

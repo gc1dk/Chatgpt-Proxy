@@ -29,63 +29,6 @@
     streamAbort: null,
   };
 
-  // ---- image attachments (composer -> /api/chat) ----
-  const pendingImages = [];
-  const MAX_IMAGES = 4;
-  const MAX_IMG_BYTES = 6 * 1024 * 1024;
-
-  function imageDataUrl(file) {
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-      r.readAsDataURL(file);
-    });
-  }
-
-  function renderAttachStrip() {
-    const strip = $('#attach-strip');
-    if (!strip) return;
-    strip.hidden = pendingImages.length === 0;
-    strip.innerHTML = '';
-    pendingImages.forEach((im, i) => {
-      const t = document.createElement('div');
-      t.className = 'attach-thumb';
-      t.title = im.name + ' · ' + Math.round(im.dataUrl.length * 0.75 / 1024) + ' KB';
-      const img = document.createElement('img');
-      img.src = im.dataUrl;
-      img.alt = im.name;
-      const rm = document.createElement('button');
-      rm.type = 'button';
-      rm.className = 'attach-remove';
-      rm.title = 'Remove image';
-      rm.innerHTML = '&times;';
-      rm.addEventListener('click', () => {
-        pendingImages.splice(i, 1);
-        renderAttachStrip();
-        updateControls();
-      });
-      t.appendChild(img);
-      t.appendChild(rm);
-      strip.appendChild(t);
-    });
-    updateControls();
-  }
-
-  async function addPendingImages(files) {
-    const list = Array.from(files || []);
-    for (const f of list) {
-      if (pendingImages.length >= MAX_IMAGES) break;
-      if (!f || !/^image\//.test(f.type || '')) continue;
-      if (f.size > MAX_IMG_BYTES) continue;
-      try {
-        const dataUrl = await imageDataUrl(f);
-        pendingImages.push({ name: f.name || 'image.png', mime: f.type, dataUrl });
-      } catch (e) {}
-    }
-    renderAttachStrip();
-  }
-
   // ---- voice: spoken replies (server TTS) ----
   let voiceEnabled = false;
   let voiceName = 'en-US-AriaNeural';
@@ -496,22 +439,11 @@
     }
   }
 
-  function addUserMessage(text, images) {
+  function addUserMessage(text) {
     const msg = document.createElement('div');
     msg.className = 'msg user';
     const bubble = document.createElement('div');
     bubble.className = 'user-bubble';
-    if (images && images.length) {
-      const row = document.createElement('div');
-      row.className = 'user-imgs';
-      for (const im of images) {
-        const img = document.createElement('img');
-        img.src = im.dataUrl || im.src;
-        img.alt = im.name || 'image';
-        row.appendChild(img);
-      }
-      bubble.appendChild(row);
-    }
     if (text) {
       const p = document.createElement('div');
       p.textContent = text;
@@ -698,13 +630,11 @@
     state.busy = true;
     const ac = new AbortController();
     state.streamAbort = ac;
-    const imgs = pendingImages.splice(0, MAX_IMAGES);
-    renderAttachStrip();
     state.lastPrompt = text;
     updateControls();
     stopSpeech();
     welcome.hidden = true;
-    addUserMessage(text, imgs);
+    addUserMessage(text);
     const bubble = makeStreamingBubble();
     if (serverMaxPrompt && text.length > serverMaxPrompt) {
       bubble.error({
@@ -758,7 +688,7 @@
       const res = await api('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, chatId: state.currentChatId, images: imgs }),
+        body: JSON.stringify({ message: text, chatId: state.currentChatId }),
         signal: ac.signal,
       });
       if (!res.ok || !res.body) {
@@ -852,10 +782,8 @@
   }
 
   function updateControls() {
-    sendBtn.disabled = state.busy || (!input.value.trim() && pendingImages.length === 0);
+    sendBtn.disabled = state.busy || !input.value.trim();
     input.disabled = state.busy;
-    const attach = $('#attach');
-    if (attach) attach.disabled = state.busy;
   }
 
   function abortStream() {
@@ -970,7 +898,7 @@
       const h = await api('/api/history?chatId=' + encodeURIComponent(chatId)).then((r) => r.json());
       if (h.messages && h.messages.length) {
         for (const m of h.messages) {
-          if (m.role === 'user') addUserMessage(m.text, m.images);
+          if (m.role === 'user') addUserMessage(m.text);
           else if (m.role === 'assistant') {
             const { msg, markdown, msgIndex } = addAssistantMessage();
             if (m.text.trim()) markdown.replaceChildren(renderMarkdown(m.text));
@@ -1005,7 +933,7 @@
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
-      if (!state.busy && (input.value.trim() || pendingImages.length)) {
+      if (!state.busy && input.value.trim()) {
         const text = input.value.trim();
         input.value = '';
         autoGrow();
@@ -1017,7 +945,7 @@
 
   composer.addEventListener('submit', (e) => {
     e.preventDefault();
-    if (!state.busy && (input.value.trim() || pendingImages.length)) {
+    if (!state.busy && input.value.trim()) {
       const text = input.value.trim();
       input.value = '';
       autoGrow();
@@ -1026,43 +954,6 @@
     }
   });
 
-  // ---- image attachments: button, paste, drag & drop ----
-  const attachInput = $('#attach-input');
-  const attachBtn = $('#attach');
-  if (attachInput && attachBtn) {
-    attachBtn.addEventListener('click', () => attachInput.click());
-    attachInput.addEventListener('change', () => {
-      addPendingImages(attachInput.files);
-      attachInput.value = '';
-    });
-  }
-  input.addEventListener('paste', (e) => {
-    if (!e.clipboardData) return;
-    const files = [];
-    for (const item of e.clipboardData.items) {
-      if (item.kind === 'file' && /^image\//.test(item.type || '')) {
-        const f = item.getAsFile();
-        if (f) files.push(f);
-      }
-    }
-    if (files.length) addPendingImages(files);
-  });
-  const dropZone = composer.closest('.composer-wrap');
-  if (dropZone) {
-    dropZone.addEventListener('dragover', (e) => {
-      e.preventDefault();
-    });
-    dropZone.addEventListener('drop', (e) => {
-      e.preventDefault();
-      if (state.busy) return;
-      const files = [];
-      for (const f of e.dataTransfer.files || []) {
-        if (/^image\//.test(f.type || '')) files.push(f);
-      }
-      if (files.length) addPendingImages(files);
-    });
-  }
-
   $('#new-chat').addEventListener('click', async () => {
     abortStream();
     try {
@@ -1070,8 +961,6 @@
       if (r.ok && r.id) {
         state.currentChatId = r.id;
         clearMessages();
-        pendingImages.length = 0;
-        renderAttachStrip();
         welcome.hidden = false;
         refreshChatList();
         input.focus();
@@ -1544,6 +1433,7 @@
         if (err === 'not-allowed') showStatus('Mic blocked — allow microphone access for this site, then try again.');
         else if (err === 'no-speech') showStatus('No speech detected — try again.');
         else if (err === 'network') showStatus('Mic failed (network) — try again.');
+        else if (err === 'audio-capture') showStatus('No microphone found, or it is in use by another app — check your mic and try again.');
         else if (err) showStatus('Mic error: ' + err);
       };
       listening = true;

@@ -60,8 +60,8 @@ echo  Leave the password empty for no login - anyone on the LAN can use it.
 echo.
 set /p PORT=     Port [3000]: 
 if "%PORT%"=="" set PORT=3000
-set /p HOST=     Bind to - 0.0.0.0=whole LAN, 127.0.0.1=this PC only [0.0.0.0]: 
-if "%HOST%"=="" set HOST=0.0.0.0
+set /p HOST=     Bind to - 0.0.0.0=whole LAN, 127.0.0.1=this PC only [127.0.0.1]: 
+if "%HOST%"=="" set HOST=127.0.0.1
 set /p PASS=     Password for login - empty = no login: 
 set /p SIGNUP=   Allow anyone to create an account? y/n [y]: 
 if "%SIGNUP%"=="" set SIGNUP=y
