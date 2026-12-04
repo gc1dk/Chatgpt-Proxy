@@ -1,39 +1,18 @@
-{
-  "name": "ai-gateway",
-  "version": "3.1.0",
-  "description": "Keyless AI gateway: drives a real AI website in a persistent browser, exposes a dark chat UI plus OpenAI, Anthropic, Responses and Ollama compatible APIs, and ships with a Docker/systemd VPS deployment kit.",
-  "author": "Gc.idk (aka Gc1dk)",
-  "license": "MIT",
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/gc1dk/chatgpt-proxy.git"
-  },
-  "homepage": "https://github.com/gc1dk/chatgpt-proxy#readme",
-  "bugs": {
-    "url": "https://github.com/gc1dk/chatgpt-proxy/issues"
-  },
-  "main": "server.js",
-  "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js",
-    "test": "node test/api-test.js",
-    "test:live": "node test/smoke.js",
-    "test:api": "node test/api-test.js",
-    "test:ui": "node test/ui-test.js",
-    "test:mock": "node test/api-test.js",
-    "test:all": "node test/api-test.js && node test/ui-test.js",
-    "smoke": "node vps/smoke.js",
-    "icons": "node test/make-icons.js",
-    "install:browser": "playwright install chromium"
-  },
-  "engines": {
-    "node": ">=18"
-  },
-  "dependencies": {
-    "express": "^4.19.2",
-    "playwright": "^1.47.0"
-  },
-  "overrides": {
-    "qs": "6.16.2"
-  }
+﻿{
+    "name": "chatgpt-proxy",
+    "version": "8.1.4",
+    "private": true,
+    "description": "Self-hosted ChatGPT-style interface that drives the official ChatGPT website and streams responses over localhost + LAN",
+    "main": "server.js",
+    "scripts": {
+        "start": "node server.js",
+        "test": "node --test test\\*.test.js",
+        "postinstall": "playwright install chromium"
+    },
+    "dependencies": {
+        "express": "^4.21.2",
+        "node-edge-tts": "^1.2.10",
+        "playwright": "^1.54.0",
+        "selfsigned": "^5.5.0"
+    }
 }

@@ -1,30 +1,17 @@
-# dependencies
 node_modules/
-
-# local secrets and browser state
-.env
 profile/
-
-# runtime data
+*.log
+.env
+state.json
 chats.json
 settings.json
-usage.json
-*.tmp
 
-# VPS deployment state
-vps/.env
-vps/backups/
-vps/data/
-.playwright/
+web.env
+users.json
+clients.json
+selectors.json
 
-# logs and test artefacts
-*.log
-test/tmp/
-test/shot-*.png
-test/debug-ui.png
-test/ui-*.png
+pages-deploy/
 
-# OS junk
-.DS_Store
-Thumbs.db
-desktop.ini
+
+.wrangler/
