@@ -1,591 +1,1044 @@
-# ChatGPT Gateway — ChatGPT gateway (BETA)
+# AI Gateway
 
-An open-source proxy that gives you a ChatGPT-style chat experience by driving the official ChatGPT website in a headless browser, then streaming the response back to a clean, self-hosted interface.
+**A keyless AI gateway that drives a real chat website in a persistent browser — and exposes it through a polished dark UI plus OpenAI, Anthropic, Responses and Ollama compatible APIs with streaming and tool calling.**
 
-> [!WARNING]
-> **BETA SOFTWARE:** Experimental. Upstream behavior, features, and compatibility can change or break without notice.
+`v3.1.0` · Node.js 18+ · Windows, macOS, Linux · Docker/systemd VPS kit
 
-> [!IMPORTANT]
-> This project is not affiliated with, endorsed by, or sponsored by OpenAI.
+[github.com/gc1dk/chatgpt-proxy](https://github.com/gc1dk/chatgpt-proxy)
+
+![AI Gateway chat UI](docs/chat.png)
+
+> **Unofficial project.** Not affiliated with, endorsed by, or supported by OpenAI or any other provider. It drives the public web UI with a normal browser session. It does not bypass authentication, paywalls, quotas or rate limits.
 
 ---
 
-## Table of Contents
+## Contents
 
-- [Overview](#overview)
-- [Features](#features)
-- [How It Works](#how-it-works)
+- [What it does](#what-it-does)
+- [Feature tour](#feature-tour)
+- [How it works](#how-it-works)
 - [Requirements](#requirements)
-- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Deploy on a VPS](#deploy-on-a-vps)
+- [First run, login and guest mode](#first-run-login-and-guest-mode)
 - [Configuration](#configuration)
-- [LAN Access](#lan-access)
-- [API](#api)
-- [Discord Bot](#discord-bot)
-- [IDE / CLI Guide](docs/ide-cli.md) — use the gateway in Cursor-free IDEs, CLIs, Neovim, Obsidian, etc.
-- [FAQ](#faq)
+- [Using the web UI](#using-the-web-ui)
+- [API overview](#api-overview)
+- [Authentication](#authentication)
+- [OpenAI Chat Completions](#openai-chat-completions)
+- [Tool calling](#tool-calling)
+- [OpenAI Responses API](#openai-responses-api)
+- [Anthropic Messages API](#anthropic-messages-api)
+- [Ollama API](#ollama-api)
+- [CLI and IDE setup](#cli-and-ide-setup)
+- [Context, tokens and auto-compaction](#context-tokens-and-auto-compaction)
+- [Testing](#testing)
+- [Project layout](#project-layout)
 - [Troubleshooting](#troubleshooting)
+- [Limitations and fair use](#limitations-and-fair-use)
 - [Security](#security)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
+- [Credits](#credits)
 - [License](#license)
-- [Disclaimer](#disclaimer)
-- [Author](#author)
-- [Updates](#updates)
 
 ---
 
-## Overview
+## What it does
 
-> I got tired of waiting for usage limits to reset. So I built something.
+AI Gateway sits between your tools and a live browser tab:
 
-Instead of polling the site by hand, this project opens the official ChatGPT experience in an automated browser and exposes it to you (and your LAN) through a small Express server with a custom, ChatGPT-like web UI.
+- A persistent Playwright browser opens `https://chatgpt.com/` with a mobile user agent.
+- Every chat gets its own live tab, so the upstream site keeps real conversational memory.
+- A small Express server queues requests, streams replies over SSE, persists chats, tracks tokens and exposes compatible protocol endpoints.
+- Tool calling is emulated in the prompt: tool schemas are injected, the model is asked to answer with a structured sentinel, and the gateway parses that answer back into OpenAI, Anthropic or Responses wire formats.
+- Context is automatically summarized and compacted before it overflows, with the savings shown in the UI.
 
-There is no company behind this project and no expectation of profit. It is a personal project released publicly so other developers can inspect, experiment with, improve, and contribute to it.
-
----
-
-## Features
-
-- **Real ChatGPT** — replies come from the official ChatGPT website's own chat, driven by a headless Chromium (Playwright)
-- **Full conversation context / memory** — every chat keeps its own live browser tab; the model remembers the entire conversation per chat
-- **Unlimited context (Auto)** — the saved transcript is the unlimited source of truth; long chats are auto-compacted: older messages are folded into a rolling summary (a hidden ChatGPT turn) and only the bounded tail is re-fed, so a mega-chat can never overflow the model's context window or fail with "message too long". Configurable via `CONTEXT_BUDGET` (default 320 000 chars)
-- **Cross-restart memory** — when the server restarts, the whole saved transcript is re-fed into the model as hidden context, so resumed chats keep their memory (hidden from the transcript)
-- **Multiple chats** — a sidebar like ChatGPT's: create, switch, and resume chats; each chat has its own independent context
-- **Auto-save** — every chat transcript is saved to `chats.json` after each message (and during long replies), so nothing is lost when the server or `start.bat` is closed
-- **System prompt** — set custom instructions in Settings; they're applied as each chat's first message (hidden from the transcript, active in the model's context)
-- **Streaming responses** — tokens are streamed to the UI in real time over SSE
-- **Web search** — use ChatGPT's own built-in web search toggle in the chat (no custom reimplementation)
-- **Markdown + syntax highlighting** — responses render markdown, code blocks, copy buttons, and a download button per reply
-- **ChatGPT-style interface** — clean 1:1 UI: logo, sidebar, theme toggle, settings, streaming bubbles; no ads, no paid features
-- **Run from chat** — every code block in a reply keeps its **Run** button: runnable files (HTML/SVG/CSS/JS) open a live preview in a new tab; anything else opens as a raw file download. Copy and download buttons stay on every block
-- **Image support** — attach images with the paperclip button, paste from the clipboard, or drag & drop (up to 4, 6 MB each). Images ride along to real ChatGPT (vision) via the browser session and are stored with the transcript, so they persist across restarts and appear in history/export. The OpenAI-compatible API accepts `image_url` parts (data URLs or http(s)) too — the Discord bot's `/chat` and `/ask` accept an optional image attachment
-- **Chat export** — download any chat as a Markdown file (`.md`) from the sidebar
-- **Optional auth + accounts** — set `AUTH_TOKEN` to enable login. Users can create accounts in the UI (username + password); chats belong to the account, not the browser, so they follow you across devices. A master-token mode is also available for API clients
-- **Offline test suite** — `npm test` runs 57 automated tests (driver, API, auth, UI, compaction) against a mock ChatGPT page, no real ChatGPT account or network access needed
-- **Settings** — theme, system prompt, and a "clear cookies / fresh session" button
-- **Model disclaimer** — the UI states clearly that the AI models belong to OpenAI and are not owned or modified by this project. The badge next to ChatGPT's name reads **GPT-5.6 Luna** — the model name ChatGPT itself reports in guest mode; the gateway just mirrors it
-- **Private per account** — each account (or browser, without login) gets its own chat list and history; no one else on your LAN can see your chats
-- **Request queue** — messages are processed one at a time; clients wait their turn (per-client depth cap when auth is on)
-- **Stop generation** — cancel the current response, or your queued one (each user can only cancel their own; master can cancel anything)
-- **Persistent profile** — cookies and session data survive restarts in `./profile`
-- **Auto driver self-healing** — if ChatGPT changes its page structure, the driver detects the new selectors (with heuristic fallbacks), caches them to `selectors.json`, and keeps working without code changes
-- **OpenAI-compatible API** — `POST /v1/chat/completions` (stream + non-stream) + `GET /v1/models`, so local apps, CLIs, and IDEs can use this as a drop-in endpoint; a built-in in-app **API panel** (top-right arrow button) shows your base URL, auth, copy-ready `curl`, and a live test
-- **In-app updates** — the UI checks GitHub for new releases and can update + restart the server with one click
-- **Voice** — dictation button in the composer (browser SpeechRecognition; needs a secure page, i.e. https or localhost) plus **spoken replies**: assistant answers are read aloud with Microsoft Edge neural voices (Aria — the same voice ChatGPT uses), streamed free from the server with no API keys. Toggle "Speak replies" and pick a voice in Settings, or press Play on any reply
-- **Mobile layout** — sidebar becomes a slide-in drawer on small screens
-- **Discord bot** — a ready-made bot in `discord/` (one editable file, its own `package.json`): `/chat` and `/ask` through the gateway, **voice chat** (speak → it answers out loud, free Vosk STT + Edge TTS), **`/auto-mod`** ChatGPT moderation with a custom per-server policy (warn / delete / timeout), `/verify` code-based role gating, personas, custom system prompt, prefix commands (`!chat`…) — all free, no API keys
-- **MIT licensed**
+No API keys are used. Guest mode works without an account; an optional login can be configured for a better experience.
 
 ---
 
-## How It Works
+## Feature tour
 
+### Chat UI
+
+- Dark, responsive, mobile-first layout with a collapsible sidebar and safe-area support.
+- Streaming replies with Markdown, syntax highlighting, copy and download buttons.
+- Stop generation, regenerate, message copy.
+- Image attachments by file picker, drag-and-drop or clipboard paste.
+- Voice dictation where the browser supports the Web Speech API.
+- Chat search, pin, rename, delete, Markdown export.
+- Command palette (`Ctrl/Cmd+K`), keyboard shortcuts (`?`), theme toggle.
+- Installable PWA with an offline application shell; API traffic is never cached.
+- Built-in API panel with copyable curl examples for OpenAI, Anthropic and Ollama, a streaming test and a two-step tool-calling test.
+
+### Engine
+
+- Persistent browser profile (`./profile`) so cookies and login survive restarts.
+- Launch order: Microsoft Edge → Google Chrome → bundled Playwright Chromium.
+- One browser context, one live page per chat, bounded page count, idle eviction.
+- Request queue with per-chat cancellation, retries for empty replies and basic rate-limit backoff.
+- Guest mode by default; optional `CHATGPT_EMAIL` / `CHATGPT_PASSWORD` login.
+- Mock engine (`ENGINE_MOCK=1`) that needs no browser and no network — used by all tests.
+
+### Deployment
+
+- Docker Compose stack with a persistent `/data` volume, healthcheck, log rotation and Caddy automatic HTTPS.
+- Bare-metal systemd installer for Debian/Ubuntu with Chromium dependencies and sandboxing.
+- Optional VNC login flow for headless hosts, so a real browser can complete a sign-in or challenge once.
+- Update, backup, restore, uninstall and post-deploy smoke scripts under `vps/`.
+- Full VPS guide: [`vps/README.md`](vps/README.md).
+
+### Context and accounting
+
+- Context ring in the composer: used tokens, budget, percentage, compaction count.
+- All-time **Tokens Used** and **Tokens Saved** cards in the sidebar and popover.
+- Automatic rolling-summary compaction at 90% of a 96k-token budget.
+- Manual “Compact now” action.
+- Per-client persistence in `chats.json`, `settings.json` and `usage.json`.
+
+### API compatibility
+
+| Protocol | What is supported |
+| --- | --- |
+| **OpenAI Chat Completions** | Streaming, tools, parallel tool calls, `tool_choice`, legacy `functions`, vision, JSON mode / JSON schema, stop sequences, `max_tokens`, usage chunks |
+| **OpenAI legacy Completions** | `POST /v1/completions` |
+| **OpenAI Responses** | Streaming events, function calls, `previous_response_id` chaining, `GET /v1/responses/:id`, input-token counting |
+| **Anthropic Messages** | Text, images, tools (`tool_use` / `tool_result`), streaming events, `count_tokens` |
+| **Ollama** | `/api/tags`, `/api/show`, `/api/chat`, `/api/generate`, `/api/ps`, `/api/version`; embeddings return a clear `501` |
+| **Operations** | `/health`, `/v1/models`, `/api/status`, `/api/meta`, `/api/usage`, `/api/context`, `/api/export` |
+
+Any requested model ID is accepted and echoed back to the client. The upstream site always serves the model the gateway advertises: **GPT-6**. The response header `X-Model-Served: gpt-6` states what actually ran.
+
+---
+
+## How it works
+
+```text
+┌───────────────────────────────────────────────────────────────┐
+│  Browser UI · Codex · Claude Code · Cline · SDKs · curl       │
+└───────────────────────────────┬───────────────────────────────┘
+                                │  OpenAI / Anthropic / Responses / Ollama
+                                ▼
+┌───────────────────────────────────────────────────────────────┐
+│  Express gateway (server.js, tools.js, context.js)            │
+│  auth · queue · sessions · tool protocol · compaction · SSE   │
+└───────────────────────────────┬───────────────────────────────┘
+                                │  Playwright
+                                ▼
+┌───────────────────────────────────────────────────────────────┐
+│  Persistent Edge / Chrome / Chromium (profile/)               │
+│  one live mobile tab per conversation                         │
+└───────────────────────────────┬───────────────────────────────┘
+                                ▼
+                    https://chatgpt.com/
 ```
-+------------+   SSE    +---------------+        +-----------------------+
-|  Your UI   | <------> |  Express      | drive  |  Headless Chromium    |
-|  (public/) |          |  server.js    |------->|  + chatgpt.com        |
-|            |          |  + queue      |        |  (mobile UA)          |
-+------------+          +---------------+        +-----------------------+
-```
 
-1. You type a message in the web UI (`public/`).
-2. `server.js` queues the request and emits SSE events (`queue`, `delta`, `reset`, `done`, `error`).
-3. Each chat owns a tab in the headless Chromium (iPhone user-agent) against the ChatGPT mobile web app. Your message is typed into that chat's real composer and sent.
-4. A `MutationObserver` inside the page watches the assistant's message element and pushes new characters out through `exposeFunction` → streamed to your UI as `delta` events.
-5. Because each chat's tab is never reloaded between messages, the model keeps full context of that conversation.
-6. After every turn (and every ~4 seconds during a long reply) the transcript is saved to `chats.json`, so chats survive server restarts and `start.bat` being closed. If the server restarts, the saved transcript is re-fed into the model as hidden context so resumed chats keep their memory. Context feeds are always bounded to `CONTEXT_BUDGET`: if a chat's transcript is over budget, the oldest messages are rolled into a summary first (auto-compaction), so no chat can ever overflow the model.
-7. If ChatGPT shows a safety/rate-limit screen, the driver auto-clicks the retry button (up to 3 attempts).
+The driver reads the mobile transcript (`ol[data-conversation-transcript] > li[data-message-role]`), polls the assistant message while it streams, and detects “Stop generating”, empty replies and login pages. A new tab is seeded with a bounded memory summary when live state is unavailable.
+
+### Tool-call emulation
+
+There is no native function-calling endpoint on the driven website. The gateway:
+
+1. Serializes tool definitions into the prompt with a strict protocol.
+2. Asks for a single sentinel line: `<<<TOOL_CALL>>>{"tool_calls":[...]}`.
+3. Tolerantly parses sentinel, fenced JSON, raw JSON and several flat/OpenAI-shaped variants.
+4. Converts the result into `tool_calls` (OpenAI), `tool_use` (Anthropic) or `function_call` items (Responses).
+5. Sends tool results back as normal conversation messages on the next request.
+
+The model decides whether to call a tool. `tool_choice: "required"` and Anthropic `tool_choice: {"type":"any"}` strongly instruct it to do so, and the gateway retries once when the model answers without the required call.
+
+### Session continuity
+
+Stateless API clients resend the full conversation on every turn. The gateway fingerprints the prefix it already delivered to a live tab:
+
+- **Matching prefix** → send only the new tail as a delta prompt.
+- **Mismatch or new session** → close the old tab and send a complete, self-contained prompt in a fresh context.
+
+This makes requests correct even when clients change history, while still preserving live-tab speed for the common case. Set `user`, `conversation_id`, `session_id`, `x-session-id` or `x-conversation-id` to keep a client on the same session. Responses API clients can chain with `previous_response_id` instead.
 
 ---
 
 ## Requirements
 
-- **Node.js 18+** (20+ recommended)
-- **npm**
-- Windows, macOS, or Linux
-- Internet access to `chatgpt.com`
+- **Node.js 18 or newer** (Node 20+ recommended).
+- **Microsoft Edge, Google Chrome, or Playwright Chromium.**
+  - Windows and macOS usually already have Edge or Chrome.
+  - On a bare Linux box: `npm run install:browser`.
+  - For a Linux VPS, use the ready-made [Docker or systemd deployment](#deploy-on-a-vps).
+- **Internet access** to the driven site.
+- Optional: a ChatGPT account for signed-in mode. Guest mode needs no account.
 
-Chromium is downloaded automatically during `npm install` (via the `playwright install chromium` postinstall step).
+The test suite needs no browser when `ENGINE_MOCK=1`; the UI test needs a browser to render the page.
 
 ---
 
-## Installation
+## Quick start
 
-### 1. Get the code
+### Windows
 
-```bash
-git clone https://github.com/gc1dk/Chatgpt-Proxy.git
-cd Chatgpt-Proxy
-```
+Double-click **`run.bat`**, or from PowerShell:
 
-### 2. Install dependencies
-
-```bash
+```powershell
 npm install
-```
-
-This installs Express + Playwright and downloads Chromium.
-
-### 3. Start the proxy
-
-```bash
 npm start
 ```
 
-Then open **http://localhost:3000** in your browser — it also opens automatically on start (set `NO_BROWSER=1` to disable).
+Then open <http://localhost:3000>.
 
-On Windows you can also double-click `run.bat` — a setup wizard asks for your settings (port, password, etc.), saves them to `web.env`, and starts the server + browser.
+### macOS / Linux
+
+```bash
+npm install
+npm start
+```
+
+Or use the helper:
+
+```bash
+./run.sh
+```
+
+The server prints its local URL (and LAN URLs when `HOST` is not loopback). The first API request or UI message can take longer while the browser starts and the site loads.
+
+To open the UI from a phone on the same Wi-Fi, set `HOST=0.0.0.0` in `.env` **and set `AUTH_TOKEN` first** — the server refuses to bind a non-loopback address without a token. The UI stores chats and drives your browser session, so it must not be open to everyone on the network. Restart and browse to the printed LAN URL.
+
+### First launch in a visible browser
+
+The browser is headless by default. To sign in, solve a bot check, or watch what the driver is doing, start once with `HEADED=1`:
+
+```powershell
+# PowerShell
+$env:HEADED=1
+npm start
+
+# cmd.exe
+set HEADED=1 && npm start
+```
+
+```bash
+# macOS / Linux
+HEADED=1 npm start
+```
+
+Finish the login or challenge in the window, then restart normally. The `profile/` directory keeps the session. Close any other program using that profile first.
+
+---
+
+## Deploy on a VPS
+
+The [`vps/`](vps/) folder contains everything needed for a small always-on Linux server. Both deployment paths keep the browser profile, chats and usage across restarts and updates.
+
+| Path | Best for | What it installs |
+| --- | --- | --- |
+| **Docker Compose** | Most VPS users | Gateway + Chromium in an image, Caddy with automatic HTTPS, persistent named volume |
+| **systemd** | Hosts without Docker | Node 22 if needed, Chromium libraries, hardened `ai-gateway` service, Caddy or nginx in front |
+
+Read [`vps/README.md`](vps/README.md) before exposing a public URL. The short version:
+
+### Docker Compose
+
+```bash
+# on the VPS, from the project root
+cd vps
+cp .env.example .env
+chmod 600 .env
+openssl rand -hex 32          # paste into AUTH_TOKEN
+nano .env                     # set DOMAIN and AUTH_TOKEN
+bash preflight.sh
+docker compose up -d --build
+docker compose exec gateway node vps/smoke.js
+```
+
+Point a DNS A/AAAA record at the VPS and open ports 80/443. Caddy obtains TLS automatically. The gateway port is not published; only Caddy is public.
+
+### systemd
+
+```bash
+sudo bash vps/install.sh
+sudo nano /etc/ai-gateway.env
+sudo systemctl restart ai-gateway
+```
+
+The installer creates `/opt/ai-gateway`, `/var/lib/ai-gateway`, `/etc/ai-gateway.env` with a random auth token, and the `ai-gateway` unit. Put Caddy or nginx in front with the provided configs. Re-running the installer updates the app and keeps all data.
+
+### Signing in on a headless server
+
+Guest mode often works, but datacenter IPs are challenged more aggressively. Both deployment paths include a VNC login flow:
+
+```bash
+# systemd
+sudo apt install -y xvfb x11vnc
+sudo bash vps/headed-login.sh
+# then tunnel: ssh -L 5900:127.0.0.1:5900 user@vps
+```
+
+For Docker, use the `login` profile:
+
+```bash
+docker compose stop gateway
+docker compose --profile login \
+  -f docker-compose.yml -f docker-compose.login.yml \
+  run --rm --build --service-ports login
+```
+
+Connect a VNC viewer to `127.0.0.1:5900` through the SSH tunnel, sign in, then `Ctrl+C` and `docker compose up -d gateway`. VNC is published on loopback only.
+
+### VPS operations
+
+```bash
+# Docker
+cd vps && bash backup.sh && bash update.sh
+
+# systemd
+sudo bash vps/backup-host.sh
+sudo bash vps/install.sh
+```
+
+The deployment guide covers sizing (2 GB minimum, 4 GB recommended), `NO_SANDBOX` on restricted kernels, Caddy and nginx configs, token rotation, backup/restore, monitoring, security hardening and troubleshooting.
+
+---
+
+## First run, login and guest mode
+
+- If `CHATGPT_EMAIL` and `CHATGPT_PASSWORD` are both empty, the driver uses **guest mode**. The site may allow only a handful of messages per session, may ask for a login, or may return empty replies.
+- To log in automatically, set the credentials in `.env`. If the site requires two-factor authentication, a captcha, or an email code, run with `HEADED=1` and complete it by hand once.
+- The profile is stored in `./profile` by default. Deleting that folder signs the gateway out.
+- The gateway shows upstream limits as `429 rate_limited`, `403 blocked`, `504 timeout` or `empty_reply`. It does not try to evade them.
 
 ---
 
 ## Configuration
 
-All options are environment variables:
+Copy `.env.example` to `.env` and edit. Real environment variables always win over the file.
 
-| Variable     | Default                | Description                                              |
-|--------------|------------------------|----------------------------------------------------------|
-| `PORT`       | `3000`                 | Port the web UI and API listen on                        |
-| `HOST`       | `0.0.0.0`              | Address to bind to (`0.0.0.0` = whole LAN, `127.0.0.1` = this PC only) |
-| `HEADED`     | `0`                    | Set to `1` to show the browser window (useful for solving a captcha once) |
-| `PROFILE`    | `./profile`            | Chromium profile directory (persists cookies/session)    |
-| `TIMEOUT`    | `300000`               | Max ms to wait for a response before timing out          |
-| `STATE_FILE` | `./state.json`         | Where the current conversation URL is remembered         |
-| `NO_BROWSER` | `0`                    | Set to `1` to skip auto-opening the browser on start     |
-| `CHATS_FILE` | `./chats.json`         | Where saved chat transcripts are stored                  |
-| `SETTINGS_FILE` | `./settings.json`   | Where settings (system prompt) are stored                |
-| `CLIENTS_FILE` | `./clients.json`    | Per-client tokens (issued by login / register)           |
-| `USERS_FILE` | `./users.json`         | User accounts (scrypt-hashed passwords)                  |
-| `SELECTORS_FILE` | `./selectors.json` | Cached working page selectors (driver self-healing)      |
-| `AUTH_TOKEN`  | *(none)*                | Master token. If set, all `/api/*` calls require auth: a user account (UI login) or `Authorization: Bearer <master>` for programmatic clients. The `?token=` query param is **not** accepted |
-| `ALLOW_SIGNUP` | `1`                   | Set to `0` to disable self-registration (accounts must then be created by the admin) |
-| `ENCRYPT_KEY` | *(none)*                | If set, `chats.json` and `settings.json` are encrypted at rest (AES-256-GCM) |
-| `UPDATE_CHECK` | `1`                  | Set to `0` to disable the GitHub update check           |
-| `HTTPS`       | `0`                     | Set to `1` to also serve HTTPS on `PORT + 1` with an auto-generated self-signed certificate (auto-trusted in the Windows user store). Needed for the **mic** (browser speech recognition only works on secure pages) |
-| `HTTPS_PORT`  | `PORT + 1`              | Override the HTTPS port when `HTTPS=1`                 |
-| `MAX_PROMPT`  | `500000`                | Max characters per message — ChatGPT's guest-mode ceiling is the model context (~128k tokens ≈ 500k chars). The web UI and API reject larger messages with a clear error |
-| `CONTEXT_BUDGET` | `320000`             | Max characters fed back into the model when restoring/refreshing a chat's context. Over-budget chats are auto-compacted with a rolling summary (never fails with "message too long") |
-| `TTS_MAX_CHARS` | `20000`               | Max characters that can be spoken in one `/api/tts` call |
-| `RATE_LIMIT_RETRIES` | `3`              | **v8.0 — rate-limit armor.** How many times a request is auto-retried when free-tier ChatGPT answers `rate_limited`. Set `0` to disable retries |
-| `RATE_LIMIT_BASE_DELAY_MS` | `15000`     | **v8.0.** First backoff delay before a retry (each retry waits `base × attempt` ms). The web UI + Discord bot show a small "rate-limited, retrying…" notice instead of failing |
-| `CORS_ALLOW` | `0`                      | **v8.0.** Set to `1` to allow browser apps on **any** origin (e.g. a private Pages.dev demo) to call `/api` + `/v1`. Off by default |
-| `CORS_ORIGINS` | *(none)*              | **v8.0.** Comma-separated allow-list of origins instead of `*`, e.g. `CORS_ORIGINS=https://your-site.pages.dev` |
-
-**Examples**
-
-```bash
-PORT=8080 npm start
-HEADED=1 npm start          # solve a Cloudflare captcha once, then it is remembered in ./profile
-TIMEOUT=300000 npm start
-AUTH_TOKEN="my-secret" npm start   # enable login + master-token auth for LAN/public deployments
-HOST=127.0.0.1 npm start    # this PC only - no LAN exposure
-ENCRYPT_KEY="long random phrase" npm start  # encrypt chats.json / settings.json at rest
+```powershell
+Copy-Item .env.example .env
 ```
 
-**Using a `.env` file**
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `3000` | HTTP port |
+| `HOST` | `127.0.0.1` | Bind address; use `0.0.0.0` for phone access on the LAN |
+| `AUTH_TOKEN` | empty | Locks the UI and API when set |
+| `CORS_ALLOW` | `0` | Set `1` to allow browser apps on other origins |
+| `CHAT_ENGINE_URL` | `https://chatgpt.com/` | Upstream site |
+| `HEADED` | `0` | Show the browser window |
+| `NO_SANDBOX` | `0` | Set `1` to disable Chromium’s sandbox; the VPS templates default to `1` for container/kernel compatibility |
+| `PROFILE` | `profile` | Persistent browser profile directory |
+| `LOCALE` | `en-US` | Browser locale |
+| `MAX_PAGES` | `6` | Maximum live tabs kept open |
+| `USER_AGENT` | iPhone Safari | Override the mobile user agent |
+| `CHATGPT_EMAIL` | empty | Optional login email |
+| `CHATGPT_PASSWORD` | empty | Optional login password |
+| `CONTEXT_BUDGET_TOKENS` | `96000` | Context budget used by the ring and compaction |
+| `CONTEXT_TRIGGER` | `0.9` | Fraction of budget that triggers auto-compaction |
+| `CONTEXT_KEEP_RATIO` | `0.38` | Share of the budget kept as the live tail |
+| `COMPACT_INPUT_CHARS` | `240000` | Input cap for the summarization prompt |
+| `MAX_PROMPT` | `200000` | Maximum characters in one upstream prompt |
+| `TIMEOUT` | `300000` | Upstream reply timeout in milliseconds |
+| `RATE_LIMIT_RETRIES` | `3` | Retries after an empty/rate-limited reply |
+| `RATE_LIMIT_BASE_DELAY_MS` | `15000` | Base backoff delay |
+| `API_MAX_MESSAGES` | `160` | Maximum messages sent to the engine per API call |
+| `API_SESSION_TTL_MS` | `21600000` | Live API session idle lifetime (6 hours) |
+| `API_SESSION_CAP` | `500` | Maximum retained API sessions / response records |
+| `CHATS_FILE` | `chats.json` | Chat store path |
+| `SETTINGS_FILE` | `settings.json` | Settings store path |
+| `USAGE_FILE` | `usage.json` | Usage store path |
+| `VERBOSE` | `0` | Verbose driver logs |
+| `ENGINE_MOCK` | `0` | `1` runs the mock engine without a browser |
+| `ENGINE_MOCK_TOOL` | empty | Tool name the mock engine should call |
+| `ENGINE_MOCK_TOOL_ARGS` | empty | JSON arguments for the mock tool call |
 
-An annotated template is included as `example.env`. Copy it to `.env`, edit the values, then start with:
-
-```bash
-cp example.env .env        # Windows: copy example.env .env
-node --env-file=.env server.js
-```
-
-The `.env` file is ignored by git, so your personal settings never get published.
-
-**Windows quick start: `run.bat`**
-
-Double-click `run.bat` for a setup wizard: it creates a `web.env` file (port, bind address, login password, signup on/off, headed mode, timeout, encryption key) that you can re-edit any time from the menu, then launches the server with those settings. `web.env` is also git-ignored.
+Token counts are estimates (`characters / 4`), not the site’s real tokenizer. They are useful for budgets and trends, not billing.
 
 ---
 
-## LAN Access
+## Using the web UI
 
-The server binds to `0.0.0.0` automatically (override with `HOST`). Any device on your network can open `http://<your-ip>:3000` — the startup log prints your LAN URLs, the sidebar shows them too, and the browser auto-opens to the LAN address on start.
+1. Open <http://localhost:3000>.
+2. Type a message and press **Enter** (`Shift+Enter` for a newline).
+3. Watch the context ring as the conversation grows. Click it for used tokens, budget, compactions and all-time totals.
+4. Use the sidebar to search, pin, rename, delete, export or reopen chats.
+5. Open the **API** panel for ready-to-copy client snippets and live tests.
+6. Install the PWA from the browser menu if you want a standalone window.
 
-Without a password, every browser on the LAN shares the server (each browser gets its own chat list via its client id). With a password set, users log in with their own account and each account's chats are private to it.
+Useful shortcuts:
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl/Cmd + K` | Command palette |
+| `Ctrl/Cmd + Shift + O` | New chat |
+| `Ctrl/Cmd + /` | Focus composer |
+| `?` | Show shortcuts |
+| `Esc` | Close modal / sidebar |
+
+If `AUTH_TOKEN` is set, the UI asks for it once and remembers it in local storage.
+
+<p align="center">
+  <img src="docs/mobile.png" width="330" alt="AI Gateway on a phone">
+</p>
 
 ---
 
-## API
+## API overview
 
-Authentication (only when `AUTH_TOKEN` is set): send `Authorization: Bearer <master-token>` **or** a per-client token: `X-Client-Id: <id>` + `X-Client-Token: <token>` (issued by `/api/login`, `/api/signup`, or `/api/register`). When no token is set, everything is open as before.
+Default base URL: `http://localhost:3000`
 
-All endpoints accept an optional `X-Client-Id` header (a per-browser id, or the account id `u-<username>` when logged in). Chats and history are scoped to that client and cannot be read or modified by other clients.
+| Method | Path | Description |
+| --- | --- | --- |
+| `GET` | `/v1/models` | Model list (OpenAI shape) |
+| `GET` | `/v1/models/:id` | Model metadata; aliases resolve to GPT-6 |
+| `POST` | `/v1/chat/completions` | OpenAI Chat Completions |
+| `POST` | `/v1/completions` | Legacy completions |
+| `POST` | `/v1/responses` | OpenAI Responses API |
+| `GET` | `/v1/responses/:id` | Stored response |
+| `POST` | `/v1/responses/input_tokens` | Count input tokens |
+| `POST` | `/v1/messages` | Anthropic Messages |
+| `POST` | `/v1/messages/count_tokens` | Anthropic token count |
+| `GET` | `/api/tags` | Ollama model list |
+| `POST` | `/api/show` | Ollama model details |
+| `POST` | `/api/chat` | Ollama chat |
+| `POST` | `/api/generate` | Ollama generate |
+| `GET` | `/api/ps` | Ollama running models |
+| `GET` | `/api/version` | Ollama version |
+| `POST` | `/api/embeddings` | `501` — not supported |
+| `GET` | `/health` | Liveness, engine state, capabilities |
+| `GET` | `/api/status` | Driver, queue and protocol status |
+| `GET` | `/api/meta` | Machine-readable capabilities and endpoints |
 
-### `POST /api/chat`
+Convenience aliases without the `/v1` prefix are also available for `/models`, `/chat/completions`, `/completions`, `/responses`, `/messages` and `/messages/count_tokens`.
 
-Body: `{ "message": "Hello", "chatId": "optional" }` — without `chatId` a new chat is created and becomes active. If `chatId` belongs to another client, `404` is returned.
+![API panel with a completed tool-call round trip](docs/api.png)
 
-Returns an **SSE stream** with these event types:
+---
 
-| Event   | Payload                                   | Meaning                                   |
-|---------|-------------------------------------------|-------------------------------------------|
-| `queue` | `{ position }`                            | Waiting behind other messages             |
-| `reset` | —                                         | The assistant's message restarted         |
-| `delta` | `{ text }`                                | New chunk of the streamed reply           |
-| `done`  | `{ text }`                                | Reply complete                            |
-| `error` | `{ code, retryAfter, text, message }`     | Something went wrong (`rate_limited`, `timeout`, `internal`) |
+## Authentication
 
-### `GET /v1/models`
+With `AUTH_TOKEN` empty, everything is open. This is convenient on localhost and **dangerous on a LAN or public interface** — anyone who can reach the port can use your browser session and read your stored chats.
 
-Returns the OpenAI-style model list (`chatgpt-gateway`), so clients that auto-discover models (editors, `litellm`) work out of the box.
+When `AUTH_TOKEN` is set, send any of:
 
-### `POST /v1/chat/completions` (OpenAI-compatible)
+```http
+Authorization: Bearer YOUR_TOKEN
+x-api-key: YOUR_TOKEN
+api-key: YOUR_TOKEN
+```
 
-Drop-in endpoint for local apps, CLIs, and IDEs. There's a built-in **API panel** in the web UI (the arrow icon in the top-right corner): it shows your base URL + auth headers, a live "Send test" that streams a real request, and copy-ready `curl` examples — no need to read this page to get started.
+```bash
+curl http://localhost:3000/v1/models \
+  -H "Authorization: Bearer YOUR_TOKEN"
+```
+
+`x-client-id` optionally scopes chats and usage to a stable client name. Without it, API traffic shares the `api_local` scope; with `AUTH_TOKEN` set it shares a token-derived scope.
+
+---
+
+## OpenAI Chat Completions
+
+### Basic request
 
 ```bash
 curl http://localhost:3000/v1/chat/completions \
   -H "Content-Type: application/json" \
-  -d '{"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}],"stream":true}'
+  -d '{
+    "model": "gpt-6",
+    "messages": [
+      {"role": "system", "content": "You are a terse, technical assistant."},
+      {"role": "user", "content": "Explain SSE in two sentences."}
+    ]
+  }'
 ```
 
-- `model`: any string — the underlying model is whatever the driven ChatGPT page is using
-- `stream: true` → SSE chunks in OpenAI's format (`chat.completion.chunk`, ends with `[DONE]`)
-- `stream: false` → a single `chat.completion` JSON response
-- `user: "<session-id>"` (or `X-Session-Id` header) → a persistent session whose history stays in the chat transcript
-- Without `user`, each request is a one-off chat
-- System messages are accepted but not injected into ChatGPT's page; only the last user/assistant message is sent. The real ChatGPT page holds the conversation context
-- Auth (same rules as `/api/*`): when `AUTH_TOKEN` is set, send `Authorization: Bearer <master>` **or** `X-Client-Id: u-<username>` + `X-Client-Token: <token>` (your account token from the API panel / login). Without `AUTH_TOKEN` the API is open like the rest of the server.
+Response:
 
-> **Point your IDE / CLI at it:** see [docs/ide-cli.md](docs/ide-cli.md) — ready-made configs for aichat, `llm`, aider, LiteLLM, opencode, VS Code Continue, Cline/Roo Code, Zed, Neovim, and Obsidian, plus auth and session tips.
+```json
+{
+  "id": "chatcmpl-...",
+  "object": "chat.completion",
+  "created": 1760000000,
+  "model": "gpt-6",
+  "system_fingerprint": "fp_gateway",
+  "choices": [{
+    "index": 0,
+    "message": {"role": "assistant", "content": "Server-Sent Events ...", "refusal": null},
+    "finish_reason": "stop",
+    "logprobs": null
+  }],
+  "usage": {"prompt_tokens": 21, "completion_tokens": 26, "total_tokens": 47}
+}
+```
 
-### `POST /api/new-chat`
-
-Creates a new chat (and its own browser tab) and makes it active. Returns `{ id }`.
-
-### `POST /api/stop`
-
-Stops the currently generating response. With auth on, you can only stop your own request (master token can stop anything).
-
-### `GET /api/history?chatId=...`
-
-Returns `{ messages: [{ role, text }, ...] }` for the given chat — from the saved transcript, so it survives restarts.
-
-### `GET /api/chats`
-
-Returns `{ chats: [{ id, title, updatedAt, messageCount }], activeChatId }` — only chats owned by the requesting client.
-
-### `POST /api/chat-rename`
-
-Body: `{ "chatId": "...", "title": "..." }` — renames the chat (title capped at 60 characters). Chats owned by other clients are rejected with `404`.
-
-### `POST /api/chat-delete`
-
-Body: `{ "chatId": "..." }` — deletes the chat, closes its browser tab, and clears the active chat if it was active. Chats owned by other clients are rejected with `404`.
-
-### `GET /api/export?chatId=...&format=md|json`
-
-Downloads the full chat as a **Markdown** file (`text/markdown` attachment) or, with `format=json`, as a **JSON** file (`{ title, createdAt, updatedAt, exportedAt, messages[] }`). Internal memory/system-prompt messages are filtered out — only real user/assistant turns are exported. Only the owner client can export a chat; anyone else gets `404`. The web UI has an export button on each chat, and the Discord bot has `/export`.
-
-### `GET /api/settings` / `POST /api/settings`
-
-Gets/sets `{ systemPrompt }`. The system prompt is applied as each chat's first message (hidden from the transcript).
-
-### `POST /api/reset-session`
-
-Clears the ChatGPT cookies (fresh rate-limit session) and reloads all chat tabs. Requires the master token when auth is on.
-
-### `POST /api/signup` / `POST /api/login`
-
-Body: `{ "username": "...", "password": "..." }`. Returns `{ clientId: "u-<username>", clientToken }`. Signup can be disabled with `ALLOW_SIGNUP=0`; logins are throttled per IP.
-
-### `POST /api/register`
-
-Master-token-only: creates a per-client token for a programmatic client. Body: `{ "clientId": "..." }` → `{ clientToken }`.
-
-### `GET /api/update-info` / `POST /api/update` / `POST /api/restart`
-
-`update-info` reports the current version and the latest GitHub release. `update` pulls + reinstalls (master token required when auth is on) and `restart` restarts the server process.
-
-### `GET /api/tts?text=...&voice=...`
-
-Streams the text as MP3 speech (Microsoft Edge neural voices — free, no keys). `text` is capped at `TTS_MAX_CHARS` (20 000) and synthesized in ~1800-character chunks. Default voice `en-US-AriaNeural` (the voice ChatGPT uses). Used by "Speak replies" and the Play button on replies.
-
-### `GET /api/status`
-
-Returns browser status, queue length, captcha/gate state, LAN IPs, and port.
-
----
-
-## Discord Bot
-
-The `discord/` folder contains a complete, free Discord bot that uses your gateway as its brain — no OpenAI API keys, ever. Everything is editable: one file (`bot.js`), a plain `config.json`, and `personas.json` for personas.
-
-**Easiest start:** double-click `discord/run.bat` — it checks Node, installs dependencies, walks you through creating `config.json` (opens Notepad with the example, confirms the token), pings the gateway, then starts the bot.
-
-Or manually:
+### Streaming
 
 ```bash
-cd discord
-npm install
-# copy config.example.json → config.json, paste your bot token (+ clientId, gatewayUrl, optional masterToken)
-npm start
+curl -N http://localhost:3000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6",
+    "stream": true,
+    "stream_options": {"include_usage": true},
+    "messages": [{"role": "user", "content": "Count to five."}]
+  }'
 ```
 
-**What it does:**
+Streams standard `data: {...}` chunks and ends with `data: [DONE]`. Include `stream_options.include_usage` to receive a final usage-only chunk.
 
-- **Text** — `/chat` (persistent per-user conversation on the gateway, unlimited context via auto-compaction), `/ask` (one-shot), `/reset`, `/history`, `/summarize`, `/persona`, `/setprompt <text>`, `/models`, `/ping`, `/about`, `/help`. Prefix commands work too (`!chat`, `!ask`, `!auto-mod on`, …). `/chat` and `/ask` accept an **image attachment** (up to 4) — images are forwarded to ChatGPT's vision through the gateway.
-- **Export** — `/export` downloads your conversation as a Markdown file (`/export json` for JSON). **Status** — `/status` shows gateway health, latency and served models. **Source** — `/source` links to the GitHub repo. **Rate-limit armor** — if free-tier ChatGPT is rate-limited, the bot retries with backoff (3 tries) instead of failing.
-- **Voice** — `/voice join`, then just talk: the bot transcribes you locally (Vosk, free/offline, ~40 MB model auto-downloaded), sends it through the gateway, and **speaks the reply out loud** (Edge TTS). `/voice leave`, `/voice status`, `voice.speakReplies` also reads text replies aloud while you're in VC.
-- **Auto-mod** — `/auto-mod on` makes ChatGPT moderate your channels against a policy you define (`/auto-mod policy <rules>`, `/auto-mod action <warn|delete|timeout>`, per-channel scoping, DM warnings, `reportChannel` logging, role-ignore list). Rate-limited so ChatGPT is never flooded.
-- **Verification** — with `requireVerification: true` users need the `verifiedRoleName` role; `/verify` issues one-time DM codes. `allowedRoles` can restrict the bot to specific roles.
-- **Custom & renameable** — system prompt per user, personas in `personas.json`, bot name via `botName`, all slash commands mirrored as prefix commands.
+### Model aliases
 
-See `discord/README.md` for full setup, permissions, and troubleshooting (including npm install-scripts notes for `ffmpeg-static`/`@discordjs/opus` on newer npm, and the automatic `opusscript` fallback).
+Any model string is accepted. This lets tools that hard-code `gpt-4o`, `claude-sonnet-4`, or a local name work without editing their config:
+
+```bash
+curl http://localhost:3000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-4o","messages":[{"role":"user","content":"Hello"}]}'
+```
+
+The response echoes `"model": "gpt-4o"` and sets `X-Model-Served: gpt-6`.
+
+### Vision
+
+Send a base64 data URL in `image_url`:
+
+```json
+{
+  "model": "gpt-6",
+  "messages": [{
+    "role": "user",
+    "content": [
+      {"type": "text", "text": "What is in this image?"},
+      {"type": "image_url", "image_url": {"url": "data:image/png;base64,iVBORw0KGgo..."}}
+    ]
+  }]
+}
+```
+
+The browser uploads up to four images per request. Remote `http(s)` image URLs are parsed but not fetched; use a data URL.
+
+### JSON mode
+
+```json
+{
+  "model": "gpt-6",
+  "response_format": {"type": "json_object"},
+  "messages": [{"role": "user", "content": "Return a JSON object with a and b."}]
+}
+```
+
+`json_schema` is also accepted; the schema is injected into the prompt. This is prompt-level enforcement, not a hard constrained decoder.
+
+### Continuity
+
+Add `user` or `x-session-id` to reuse the same live tab across requests:
+
+```bash
+curl http://localhost:3000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -H "x-session-id: my-cli-session" \
+  -d '{"model":"gpt-6","messages":[{"role":"user","content":"Remember the number 42."}]}'
+```
+
+Without a session, each request still works: the gateway sends a complete prompt in a fresh context.
+
+`temperature`, `top_p` and `seed` are accepted for client compatibility but are not forwarded: the driven website does not expose sampling controls. `stop` is applied to the returned text, and `max_tokens` truncates the returned text at an estimated character limit.
 
 ---
 
-## FAQ
+## Tool calling
 
-<details>
-<summary><strong>Does the AI keep context / remember previous messages?</strong></summary>
+Define tools exactly as you would for OpenAI:
 
-Yes — per chat, for the entire time the server is running. Each chat owns its own browser tab that is never reloaded between messages, so every chat keeps its own full context, exactly like normal ChatGPT chats.
+```bash
+curl http://localhost:3000/v1/chat/completions \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6",
+    "messages": [{"role": "user", "content": "What is the weather in Paris?"}],
+    "tools": [{
+      "type": "function",
+      "function": {
+        "name": "get_weather",
+        "description": "Get the current weather for a city",
+        "parameters": {
+          "type": "object",
+          "properties": {"city": {"type": "string"}},
+          "required": ["city"]
+        }
+      }
+    }],
+    "tool_choice": "auto"
+  }'
+```
 
-If the server restarts, the full saved transcript is re-fed into the model as hidden context, so the model continues with the whole history in mind (the memory message itself stays hidden from the transcript). The saved transcript stays complete, and settings like the system prompt are re-applied to new chats.
+When the model calls the tool, the assistant message contains:
 
-</details>
+```json
+{
+  "role": "assistant",
+  "content": null,
+  "tool_calls": [{
+    "id": "call_...",
+    "type": "function",
+    "function": {
+      "name": "get_weather",
+      "arguments": "{\"city\":\"Paris\"}"
+    }
+  }]
+}
+```
 
-<details>
-<summary><strong>How do I use web search?</strong></summary>
+and `finish_reason` is `"tool_calls"`. Append the assistant message and a tool result, then call again:
 
-It's built into ChatGPT itself. Ask ChatGPT to search, or use the web-search toggle in the real chat UI — the proxy passes everything through unchanged. No separate button in this UI by design.
+```json
+{
+  "model": "gpt-6",
+  "messages": [
+    {"role": "user", "content": "What is the weather in Paris?"},
+    {"role": "assistant", "content": null, "tool_calls": [
+      {"id": "call_...", "type": "function", "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}}
+    ]},
+    {"role": "tool", "tool_call_id": "call_...", "content": "{\"temp_c\":21,\"sky\":\"sunny\"}"}
+  ],
+  "tools": [ ... ]
+}
+```
 
-</details>
+Supported details:
 
-<details>
-<summary><strong>Is this an official OpenAI project?</strong></summary>
+- Multiple tool calls in one reply (parallel tool calls).
+- `tool_choice`: `"auto"`, `"required"`, `"none"`, or `{"type":"function","function":{"name":"..."}}`.
+- Legacy `functions` / `function_call` fields.
+- Streaming tool-call deltas with stable indices, followed by `finish_reason: "tool_calls"`.
+- Anthropic `tool_use` / `tool_result` blocks and `tool_choice` forms.
+- Responses `function_call` items and `function_call_output` inputs.
 
-No. Independently developed, not affiliated with, endorsed by, or sponsored by OpenAI.
+Tool calling depends on the upstream model following the protocol. If it ignores the tool and answers in prose, the gateway returns the prose rather than inventing a call. Use `tool_choice: "required"` for a stronger nudge.
 
-</details>
+---
 
-<details>
-<summary><strong>Is it unlimited?</strong></summary>
+## OpenAI Responses API
 
-Two different things: **message/context limits** and **usage limits**.
+Useful for Codex CLI and newer OpenAI SDKs.
 
-- **Context:** effectively unlimited. The saved transcript is the source of truth, and long chats are auto-compacted — older messages are folded into a rolling summary (a hidden ChatGPT turn) and only a bounded tail is fed back, so a chat can grow forever without overflowing the model window. You can tune the budget with `CONTEXT_BUDGET` (default 320 000 chars).
-- **Usage:** no guarantees. ChatGPT applies its own usage limits (typically per browser session). When a limit is hit, the proxy auto-retries via the site's own retry button and reports the situation to the UI. Your profile in `./profile` keeps the session cookie, so limits reset when the profile/session is refreshed.
+### Basic
 
-</details>
+```bash
+curl http://localhost:3000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6",
+    "instructions": "You are a concise assistant.",
+    "input": "Say hello in French."
+  }'
+```
 
-<details>
-<summary><strong>Why does it open a browser?</strong></summary>
+The response is a `response` object with `output` items, `output_text` and `usage`.
 
-The chat is protected by Cloudflare/Turnstile bot checks that only a real browser engine can pass. A plain HTTP client gets `403 Chat verification could not be completed`. Driving a real Chromium is the only reliable way to use the service.
+### Streaming
 
-</details>
+```bash
+curl -N http://localhost:3000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6","stream":true,"input":"Count to three."}'
+```
 
-<details>
-<summary><strong>Are my chats saved if I close the server / run.bat?</strong></summary>
+Emits `response.created`, `response.in_progress`, `response.output_item.added`, `response.content_part.added`, `response.output_text.delta`, `response.output_text.done`, `response.content_part.done`, `response.output_item.done`, `response.completed` and keeps a monotonically increasing `sequence_number`.
 
-Yes. Every transcript is written to `chats.json` after each message and during long replies, so when you start the server again, the sidebar and transcripts are exactly where you left them.
+### Chaining with `previous_response_id`
 
-</details>
+```bash
+# first turn
+curl http://localhost:3000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6","input":"Remember the code word: ORANGE."}'
+# => {"id":"resp_abc...", ...}
 
-<details>
-<summary><strong>How do I set a system prompt?</strong></summary>
+# next turn
+curl http://localhost:3000/v1/responses \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6","previous_response_id":"resp_abc...","input":"What is the code word?"}'
+```
 
-Open **Settings** (cog icon) and type your instructions, then Save. The prompt is sent as each chat's first message — hidden from the transcript but fully part of the model's context. It applies to chats from the moment you save it.
+The gateway stores the exact delivered messages per response ID (bounded and TTL-limited) and continues in the same live tab. Function-call follow-ups are supported with `function_call_output` items.
 
-</details>
+### Function calls
 
-<details>
-<summary><strong>Can I modify the project?</strong></summary>
+Request tools in Responses shape:
 
-Yes — MIT licensed. See `LICENSE.txt`.
+```json
+{
+  "model": "gpt-6",
+  "input": "What is the weather in Paris?",
+  "tools": [{
+    "type": "function",
+    "name": "get_weather",
+    "description": "Get the current weather for a city",
+    "parameters": {
+      "type": "object",
+      "properties": {"city": {"type": "string"}},
+      "required": ["city"]
+    },
+    "strict": true
+  }]
+}
+```
 
-</details>
+The output contains a `function_call` item with `call_id`, `name` and JSON `arguments`. Send the result back as:
+
+```json
+{
+  "model": "gpt-6",
+  "previous_response_id": "resp_...",
+  "input": [{
+    "type": "function_call_output",
+    "call_id": "call_...",
+    "output": "{\"temp_c\":21}"
+  }]
+}
+```
+
+`GET /v1/responses/:id` returns a stored response for the same client. `POST /v1/responses/input_tokens` estimates input tokens.
+
+---
+
+## Anthropic Messages API
+
+```bash
+curl http://localhost:3000/v1/messages \
+  -H "Content-Type: application/json" \
+  -H "anthropic-version: 2023-06-01" \
+  -d '{
+    "model": "gpt-6",
+    "max_tokens": 1024,
+    "system": "You are a concise assistant.",
+    "messages": [{"role": "user", "content": "Say hello in French."}]
+  }'
+```
+
+Response:
+
+```json
+{
+  "id": "msg_...",
+  "type": "message",
+  "role": "assistant",
+  "model": "gpt-6",
+  "content": [{"type": "text", "text": "Bonjour."}],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "usage": {"input_tokens": 18, "output_tokens": 3}
+}
+```
+
+Tool use:
+
+- Request tools with `{"name", "description", "input_schema"}`.
+- `tool_choice` accepts `{"type":"auto"}`, `{"type":"any"}`, `{"type":"tool","name":"..."}` and `{"type":"none"}`.
+- Tool calls are returned as `{"type":"tool_use","id","name","input"}` blocks with `stop_reason: "tool_use"`.
+- Send results back as `{"type":"tool_result","tool_use_id","content"}` blocks in the next user message.
+- Images support base64 and URL sources; base64 is uploaded to the browser.
+- Streaming uses `message_start`, `content_block_start`, `content_block_delta`, `content_block_stop`, `message_delta` and `message_stop`.
+- `POST /v1/messages/count_tokens` returns `{"input_tokens": n}`.
+
+---
+
+## Ollama API
+
+```bash
+# list models
+curl http://localhost:3000/api/tags
+
+# chat
+curl http://localhost:3000/api/chat \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-6",
+    "stream": false,
+    "messages": [{"role": "user", "content": "Hello"}]
+  }'
+
+# generate
+curl http://localhost:3000/api/generate \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6","prompt":"Hello","stream":false}'
+
+# show
+curl http://localhost:3000/api/show \
+  -H "Content-Type: application/json" \
+  -d '{"model":"gpt-6"}'
+```
+
+- The model appears as `gpt-6:latest`.
+- `stream` defaults to `true`, as in Ollama. Streaming uses newline-delimited JSON.
+- `tools` are accepted in Ollama function-tool shape.
+- `options.temperature`, `options.num_predict` and `options.stop` are respected where they map to prompt behavior.
+- `/api/embeddings` and `/v1/embeddings` return `501`: this gateway drives a chat site, not an embedding model.
+
+Ollama-compatible SDKs and clients can use the host directly. The official Ollama CLI also expects model-pull and blob endpoints, so prefer API clients or point it at a real Ollama daemon when you need the full CLI workflow.
+
+---
+
+## CLI and IDE setup
+
+| Client | Base URL | Notes |
+| --- | --- | --- |
+| **Codex CLI** | `http://localhost:3000/v1` | Use `wire_api = "responses"` |
+| **Claude Code** | `http://localhost:3000` | Anthropic Messages; keep the `/v1` suffix off the base |
+| **Cline / Roo Code** | `http://localhost:3000/v1` | OpenAI-compatible; model `gpt-6`; any API key if auth is off |
+| **Continue** | `http://localhost:3000/v1` | `provider: openai`, model `gpt-6` |
+| **OpenAI SDKs** | `http://localhost:3000/v1` | `apiKey: "not-needed"` when auth is off |
+| **Anthropic SDKs** | `http://localhost:3000` | `baseURL` including `/v1` depends on the SDK |
+| **Ollama clients** | `http://localhost:3000` | Native `/api/*` endpoints |
+
+### Codex CLI
+
+`~/.codex/config.toml`:
+
+```toml
+model = "gpt-6"
+model_provider = "gateway"
+
+[model_providers.gateway]
+name = "AI Gateway"
+base_url = "http://localhost:3000/v1"
+env_key = "GATEWAY_API_KEY"
+wire_api = "responses"
+```
+
+```powershell
+$env:GATEWAY_API_KEY = "not-needed"   # or your AUTH_TOKEN
+codex
+```
+
+### Claude Code
+
+```bash
+export ANTHROPIC_BASE_URL=http://localhost:3000
+export ANTHROPIC_AUTH_TOKEN=not-needed   # or your AUTH_TOKEN
+claude
+```
+
+If your version of Claude Code insists on `ANTHROPIC_API_KEY`, set it to the same value. When `AUTH_TOKEN` is empty, any non-empty value is accepted.
+
+### Continue
+
+```yaml
+models:
+  - name: GPT-6 via AI Gateway
+    provider: openai
+    model: gpt-6
+    apiBase: http://localhost:3000/v1
+    apiKey: not-needed
+```
+
+### OpenAI Python SDK
+
+```python
+from openai import OpenAI
+
+client = OpenAI(base_url="http://localhost:3000/v1", api_key="not-needed")
+reply = client.chat.completions.create(
+    model="gpt-6",
+    messages=[{"role": "user", "content": "Hello"}],
+)
+print(reply.choices[0].message.content)
+```
+
+### OpenAI Node SDK
+
+```js
+import OpenAI from 'openai';
+
+const client = new OpenAI({ baseURL: 'http://localhost:3000/v1', apiKey: 'not-needed' });
+const reply = await client.chat.completions.create({
+  model: 'gpt-6',
+  messages: [{ role: 'user', content: 'Hello' }],
+});
+console.log(reply.choices[0].message.content);
+```
+
+---
+
+## Context, tokens and auto-compaction
+
+- Budget: `CONTEXT_BUDGET_TOKENS` (default 96,000 estimated tokens).
+- Trigger: `CONTEXT_TRIGGER` (default 90%).
+- Tail retained: `CONTEXT_KEEP_RATIO` (default 38%).
+- When triggered, older turns are summarized by the engine, replaced with a compact memory block, and the live tab is reseeded.
+- **Tokens Saved** is the estimated difference between the old context and the compacted context; **Tokens Used** accumulates prompt and completion estimates per message.
+- All-time totals persist in `usage.json`; per-chat usage appears in the context popover.
+- `API_MAX_MESSAGES` caps pathological API histories while preserving system prompts and avoiding orphaned tool results.
+
+Compaction is lossy by design. If a detail must survive, restate it after compaction or keep the conversation below the trigger.
+
+---
+
+## Testing
+
+All protocol and UI tests run offline against the mock engine. They are isolated: each run uses a random port and its own `test/tmp/` stores, and never reads or writes `./profile`, `.env`, `chats.json`, `settings.json` or `usage.json`.
+
+```bash
+npm test             # API protocol suite (mock engine)
+npm run test:api     # same suite
+npm run test:ui      # Playwright UI smoke test (desktop + mobile)
+npm run test:all     # both
+npm run smoke        # deployment check against a running gateway (quick mode)
+npm run test:live    # live smoke test; requires `npm start` in another terminal
+```
+
+The API suite currently runs **120 checks** and covers:
+
+- Model catalog, aliases, metadata, capabilities and health flags.
+- OpenAI chat completions, streaming, usage chunks, tools, `tool_choice` variants and model-alias echo.
+- Stop sequences, data-URL vision requests, `X-Model-Served`, error shapes and usage accounting.
+- Session continuity with prefix deltas and tool follow-ups.
+- Responses API non-stream, streaming, `previous_response_id` chaining, function calls, retrieval and token counting.
+- Anthropic Messages, tools, streaming events and `count_tokens`.
+- Ollama tags, show, chat, generate, tool calls, `ps`, version and embeddings `501`.
+- `AUTH_TOKEN` rejection/acceptance and `CORS_ALLOW` preflight behavior.
+
+The UI suite checks the desktop shell, streaming chat, token counters, context popover, API panel tabs, the two-step tool-call demo, mobile sidebar, mobile modal fit and horizontal overflow. Screenshots are written to `test/ui-*.png`.
+
+Live smoke test:
+
+```powershell
+npm start
+# in another terminal
+npm run test:live -- 3000 "Reply with exactly: pong"
+```
+
+Deployment smoke test (quick mode does not call the upstream):
+
+```bash
+node vps/smoke.js http://127.0.0.1:3000 "$AUTH_TOKEN"
+node vps/smoke.js http://127.0.0.1:3000 "$AUTH_TOKEN" --full
+```
+
+`--full` adds a real non-streaming and streaming completion; it can fail independently when the upstream guest session is rate-limited. Inside the Docker stack, run `docker compose exec gateway node vps/smoke.js`.
+
+Set `ENGINE_MOCK=1` to run the server without a browser or network.
+
+---
+
+## Project layout
+
+```text
+.
+├── server.js             Express server, queues, API protocols, persistence
+├── driver.js             Playwright driver, mobile selectors, mock engine
+├── tools.js              Tool normalization, prompt protocol, parser, wire helpers
+├── context.js            Token estimation, budgeting, compaction plans
+├── models.js             GPT-6 catalog entry and SVG
+├── env.js                Zero-dependency .env loader
+├── public/
+│   ├── index.html        UI shell and modals
+│   ├── app.js            UI state, SSE streaming, API panel, service worker
+│   ├── style.css         Dark theme, responsive layout
+│   ├── manifest.webmanifest
+│   ├── sw.js             Offline shell, API bypass
+│   ├── icon.svg          App icon
+│   ├── icon-192.png
+│   ├── icon-512.png
+│   └── vendor/           Vendored Markdown + highlight.js assets
+├── test/
+│   ├── api-test.js       Protocol test suite (mock engine)
+│   ├── ui-test.js        Browser UI test (mock engine)
+│   ├── make-icons.js     Renders PNG icons from icon.svg
+│   └── smoke.js          Live SSE smoke test
+├── docs/                 README screenshots
+├── vps/                  Docker, systemd, Caddy/nginx, backups and VPS guide
+├── .env.example
+├── run.bat               Windows launcher
+└── run.sh                macOS / Linux launcher
+```
 
 ---
 
 ## Troubleshooting
 
-<details>
-<summary><strong>"Captcha blocked" / nothing loads in the UI</strong></summary>
+**The browser does not start**
 
-Cloudflare occasionally challenges new browser profiles. Run once with `HEADED=1` so you can solve it in the visible window:
+- Run with `HEADED=1` and read the driver log.
+- Close other programs using `./profile` (another gateway instance, a browser launched with that profile).
+- On Linux without Edge/Chrome: `npm run install:browser`.
+- If Edge is installed in a non-standard place, install Chrome or the bundled Chromium.
 
-```bash
-HEADED=1 npm start
-```
+**The site asks for a login or shows a challenge**
 
-The solution is stored in `./profile` and won't be required again (until the profile is deleted or expires).
+- Run once with `HEADED=1`, sign in or complete the challenge, then restart.
+- Check `CHATGPT_EMAIL` / `CHATGPT_PASSWORD` if you expect automatic login.
+- Delete `./profile` only if you are willing to sign in again.
 
-</details>
+**Empty replies or `empty_reply`**
 
-<details>
-<summary><strong>Rate limited</strong></summary>
+- The upstream may be rate-limiting guests, or the page may have changed its DOM.
+- Try `HEADED=1` and send a message manually in the window.
+- Increase `RATE_LIMIT_RETRIES` / `RATE_LIMIT_BASE_DELAY_MS`, or sign in.
+- If the site’s markup changed, update the selectors at the top of `driver.js`.
 
-ChatGPT caps usage per session. The driver auto-clicks the site's retry button when a safety gate appears. To force a fresh session, stop the server and delete `./profile`, then restart.
+**“Model doesn't support tool calling” in an IDE**
 
-</details>
+- Confirm the client is pointed at `http://localhost:3000/v1`, not at the upstream site.
+- Use model `gpt-6` (or any alias — the gateway accepts it).
+- Open the UI API panel and run **Test tool calling**. If that round trip works, the gateway is fine and the IDE is using a different endpoint or an old model cache.
+- Some clients require a non-empty API key even when `AUTH_TOKEN` is empty; set a dummy value.
+- Use `tool_choice: "required"` if the model keeps answering in prose.
 
-<details>
-<summary><strong>Response times out</strong></summary>
+**Port already in use**
 
-Raise `TIMEOUT` (default 300000 ms). Very long replies can exceed it during heavy upstream load.
+- Set `PORT=3001` in `.env` or the environment.
+- On Windows: `Get-NetTCPConnection -LocalPort 3000` to find the process.
 
-</details>
+**Streaming stops midway**
 
-<details>
-<summary><strong>Composer doesn't appear / page never becomes ready</strong></summary>
+- Check the server log and browser process. The upstream may have rate-limited or the tab may have crashed.
+- Retry the request; the gateway re-seeds the conversation.
 
-The driver now **self-heals**: on every send it re-tests its selectors against the live page, falls back to heuristic patterns (textarea, contenteditable, `button[type=submit]`, …), and caches the first working selector per slot in `selectors.json`. So most ChatGPT markup changes are absorbed automatically. If it still fails, check `selectors.json` and open an issue with the console output.
+**Token counts look low or high**
 
-</details>
+- They are character-based estimates. The site’s tokenizer is not exposed. Use them for budgeting, not exact billing.
 
-<details>
-<summary><strong>Everything works, but I want a fresh conversation</strong></summary>
+**PWA shows stale files**
 
-Click **New chat** in the sidebar, or delete `./profile` and restart.
-
-</details>
+- The service worker is network-first for the app shell, but you can unregister it in DevTools → Application → Service Workers and reload.
 
 ---
 
-## Voice
+## Limitations and fair use
 
-- **Mic (speech-to-text):** the composer's mic button uses the browser's built-in speech recognition. Browsers only expose the mic to **secure pages**, so it works on `http://localhost` and on the HTTPS server — enable `HTTPS` in `run.bat` (or set `HTTPS=1`) to use the mic from other devices on your LAN. The first visit shows a certificate warning once; on Windows the server installs its self-signed certificate into your user store automatically, so later visits are clean.
-- **Spoken replies (text-to-speech):** toggle "Speak replies" in Settings to have every answer read aloud with a neural voice (Aria by default — ChatGPT's own voice), or press **Play** on any message. Audio streams from the server via `/api/tts` (Microsoft Edge voices, no API keys) and works on both HTTP and HTTPS pages.
-- If the mic button is greyed out, you're on a plain-HTTP LAN page — open the https URL shown in the sidebar instead.
+- **Not an official API.** The upstream site can change its DOM, rate limits, model routing or terms at any time.
+- **No quota bypass.** Guest limits, login walls, captchas and rate limits are surfaced, not defeated. Heavy use may get the profile throttled or blocked.
+- **Tool calling is emulated.** It is reliable when the model cooperates, but it is not native function calling. Very small models or strict schemas can fail.
+- **Token counts are approximate.**
+- **Context compaction is lossy.**
+- **Single profile.** Only one gateway instance can use `./profile` at a time. A VPS deployment is single-tenant.
+- **One browser context.** Requests are queued; parallel API calls serialize through the same driver.
+- **No embeddings, audio transcription or image generation endpoints.**
+- **Not affiliated with OpenAI, Anthropic, Ollama, Microsoft, Google or any client vendor.**
+
+Use it for personal experimentation and local tooling. Respect the upstream site’s terms, your account, and applicable law.
+
+---
 
 ## Security
 
-- **Recommended setup for anything beyond your own PC:** run `run.bat` (or set env vars) with a password. That enables login: accounts are created in the UI, passwords are stored scrypt-hashed in `users.json`, and each account gets its own random session token (`clients.json`, stored hashed). Chats are scoped per account, not per browser, so an account's history follows it across devices — and other users can never read or stop its chats.
-- When `AUTH_TOKEN` is set: all `/api/*` and `/v1/*` routes require a master Bearer token or a valid client token. `?token=` is **not** accepted. `/api/stop` is scoped to the job owner; `/api/reset-session`, `/api/update`, `/api/restart` and `/api/register` need the master token. Per-client rate limits and a per-client queue-depth cap apply.
-- By default the server binds to all interfaces (LAN sharing) — set `HOST=127.0.0.1` for this-PC-only, and **do not** expose it to the public internet without a reverse proxy + HTTPS in front.
-- Optional `ENCRYPT_KEY`: `chats.json` and `settings.json` are encrypted at rest (AES-256-GCM). User passwords are always hashed.
-- Login attempts are throttled per IP (10/min).
-- No secrets, API keys, or credentials are required or stored by this project beyond what you configure.
-- Do not commit `profile/`, `state.json`, `.env`, `web.env`, or the runtime data files (`chats.json`, `settings.json`, `users.json`, `clients.json`, `selectors.json`).
-
-### Responsible use
-
-- Use the software responsibly and comply with applicable laws, terms, and policies.
-- Do not use this project to attack, overload, disrupt, impersonate, or otherwise abuse third-party services.
-- Respect the usage controls of the upstream service (rate limits are surfaced, not bypassed).
+- Set `AUTH_TOKEN` before binding to anything other than `127.0.0.1`; the server refuses to start otherwise. Anyone with access can spend your session, read chats and drive the browser.
+- Keep `CORS_ALLOW=0` unless a browser app on another origin genuinely needs API access.
+- Treat `profile/`, `chats.json`, `settings.json`, `usage.json` and `.env` as secrets. They are git-ignored.
+- The gateway does not fetch arbitrary remote image URLs; uploads are data URLs. This avoids a trivial SSRF path, but the driven browser still loads the upstream site.
+- Prompt injection is possible through any content the model reads. Tools run in the client, not in the gateway; validate tool arguments on your side.
+- The gateway is a single-tenant service, not hardened multi-tenant infrastructure. For a public VPS, use the [`vps/`](vps/) stack: `AUTH_TOKEN`, Caddy/nginx with TLS, a firewall that exposes only 22/80/443, and the VNC login flow on loopback only. See the [security checklist](vps/README.md#security-checklist).
 
 ---
 
-## Limitations
+## Credits
 
-- BETA software; upstream markup and APIs can change without notice and break the driver until updated.
-- Usage is capped by OpenAI's own limits.
-- **Cross-restart model memory is best-effort:** after a restart, the model gets the whole saved transcript re-fed as hidden context, so it usually recalls everything — but the model may answer hesitantly about "secret" details (ChatGPT's policy behavior, not a bug).
-- No image generation or file uploads — by design; this is a text-only chat. Voice is covered by the mic button + spoken replies (see Voice below).
-- No model selection — ChatGPT picks the model for chats.
-- Chats share one queue and one browser; heavy concurrent use across a LAN can slow responses.
-- Upstream services can change, restrict, or remove access at any time.
+Built and maintained by **Gc.idk (aka Gc1dk)** — [github.com/gc1dk](https://github.com/gc1dk).
 
----
-
-## Roadmap
-
-- [x] Initial proxy (Playwright-driven ChatGPT)
-- [x] Streaming SSE responses
-- [x] Full in-session context / memory
-- [x] Multiple chats with independent per-chat context
-- [x] Auto-saved chat transcripts (`chats.json`)
-- [x] System prompt setting
-- [x] Settings (theme, session reset, server info)
-- [x] ChatGPT-style UI (markdown, code highlight, copy/download, theme toggle)
-- [x] LAN sharing + request queue
-- [x] Stop generation
-- [x] Auto-open browser to LAN URL
-- [x] Cross-restart model memory (transcript re-fed as hidden context)
-- [x] Run button on chat code blocks (live preview tab for HTML/SVG/CSS/JS, raw file otherwise)
-- [x] Image support (attach / paste / drag-drop, vision via ChatGPT session, persisted in history + export, Discord bot attachments)
-- [x] Chat export (Markdown download)
-- [x] Optional auth token for public deployments
-- [x] Extended test coverage (mock ChatGPT page, driver/API/UI suites)
-- [x] Automatic driver-selector self-healing (cached to `selectors.json`)
-- [x] Multi-user accounts (username/password login, per-account chats)
-- [x] OpenAI-compatible API (`/v1/chat/completions`, stream + non-stream)
-- [x] In-app update check + one-click update/restart
-- [x] Boot loading screen (logo light-fill + progress bar)
-- [x] Voice input (mic) in the composer
-- [x] Mobile drawer layout
-- [x] At-rest encryption (`ENCRYPT_KEY`) + per-client rate limits
-- [x] Unlimited context (auto-compaction: rolling summaries, `CONTEXT_BUDGET`) + self-healing submit retry
-- [x] Discord bot (`discord/`): chat, voice (Vosk STT + Edge TTS), `/auto-mod`, verification, personas, prefix commands
-- [x] **v8.0** Rate-limit armor (auto-retry + backoff), chat export (`format=json`, UI button, Discord `/export`), Discord `/status` + `/source`, GitHub source button, CORS demo mode (`CORS_ALLOW` / `CORS_ORIGINS`)
-- [x] MIT License
-- [ ] More resilient driver during live ChatGPT A/B tests (heuristics already cover composer/submit)
-- [ ] Role-based accounts (admin vs member)
-- [ ] Per-account settings profiles
-
-Items may be added, removed, or changed as development continues.
+Repository: [github.com/gc1dk/chatgpt-proxy](https://github.com/gc1dk/chatgpt-proxy)
 
 ---
 
 ## License
 
-This project is licensed under the MIT License.
+MIT. See [LICENSE](LICENSE).
 
-See `LICENSE.txt` for the complete license text.
-
-In short: you are permitted to use, copy, modify, merge, publish, distribute, sublicense, and sell copies of the software, subject to the conditions of the license.
-
----
-
-## Disclaimer
-
-This software is provided "AS IS", without warranty of any kind.
-
-The authors and contributors are not responsible for damages, service interruptions, data loss, account restrictions, upstream changes, or other consequences resulting from the use or inability to use this software.
-
-This project is independently developed and is not affiliated with, endorsed by, or sponsored by OpenAI.
-
----
-
-## Author
-
-**Gc.idk**
-
-- Discord: `@Gc.idk`
-- GitHub: [gc1dk](https://github.com/gc1dk)
-
-This project started because I didn't feel like waiting for usage limits to reset.
-
-- If you find something broken, improve it.
-- If you find something useful, keep it.
-- If you have an idea, open an issue or submit a pull request.
-
----
-
-## Updates
-
-Recent changes:
-
-- **v8.1.4** — Live streaming + Discord bot commands + resilient demo site. **Discord bot:** the gateway's answer now streams into the chat in real time instead of arriving as one block (`stream:true` SSE, throttled edits every 250ms), code blocks come back as downloadable file attachments (max 10, `Dockerfile` handled), `/chat` and `/ask` no longer require the `message:` option (a bare command shows a usage hint), new `/demo` and `/credits` commands, and `/status` now reads the gateway's real data instead of always reporting "not ready". **Demo site (pages.dev):** the stuck composer is fixed — deleting a chat, starting a new chat, or pressing Stop now aborts the in-flight stream instead of leaving the input disabled forever (client-side `AbortController`, so Stop works even when the tunnel is down); modals can no longer go off-screen (scrollable, `margin:auto` centering); code blocks get proper syntax highlighting (GitHub-style token colors, dark + light); the mic button always shows (with a hint on browsers without voice support); and the site now has a serverless OpenAI-compatible API — `/v1/models` and `/v1/chat/completions` (plain + streaming SSE) run on Workers AI whenever the tunnel/gateway at home is unreachable, so the API modal, Cursor, and any OpenAI client keep working on the demo. The GitHub button hover was also reworked (the animation moved to the SVG so the link can't be flickered into unclickability). 57 tests green (network-dependent suites may need a healthy connection).
-
-- **v8.1.3** — GitHub button hover fix + Discord bot launch fixes + 3-second-reply fix. The GitHub button now rolls off-screen and cleanly rolls back instead of teleporting. The web UI surfaces TTS/voice errors properly (server errors, autoplay-blocked, mic permission/no-speech/network) instead of dying silently. **Discord bot:** `run.bat` no longer recurses itself into "Maximum setlocal recursion level reached" (the `&` in the title was being executed as a command separator), the gateway URL is read from `config.json` with a real JSON parse, and a parenthesis in echoed text inside an `if ( )` block no longer trips cmd's parser into "then was unexpected at this time" — the launcher gets all the way to the bot. `bot.js` tolerates newer discord.js where `setActivity`/`setUsername` return non-Promises, survives old `data.json` files that predate personas, and every slash command now acknowledges Discord within the 3-second window (`deferReply`) and edits the reply when the gateway answers (a slow gateway used to kill the process with `10062 Unknown interaction` / "application didn't respond"); private commands stay ephemeral. 57 tests green.
-
-- **v8.1.2** — Image attachments fixed on the real ChatGPT page + auto-kill on startup. The driver now scopes the file input to the composer's own form (so a stray avatar/upload input elsewhere can't swallow your image), waits for the composer's React handler to pick the files up (re-applies them if the first attempt lands too early), and detects the thumbnail/chip the way ChatGPT actually renders it (filename alt, `data:image`/blob/estuary src, chips that name the file) — an empty `.files` list is no longer treated as a failure because real ChatGPT clears the input once it consumes them. **Auto-kill:** starting the server now kills a previous instance still bound to the same port (verified it's this gateway first) instead of dying with EADDRINUSE — applies to `node server.js`, `npm start`, the .bat launchers and the in-app update/restart flow. The mock page now mirrors the real upload lifecycle so the driver test covers the true failure mode. 57 tests green.
-
-- **v8.1.1** — Fix image attachments (setInputFiles selector string vs array bug behind "could not attach the image to the composer"), GitHub button rolls off-screen and back instead of spinning 90deg, remove the Code tab (Run/Copy/Download stay on chat code blocks, runnables open a live preview tab).
-
-- **v8.1** — Image support end-to-end (attach/paste/drop + vision through real ChatGPT, OpenAI `image_url` parts, Discord `/chat` `/ask` image attachments), Code tab live preview, GPT-5.6 Luna badge, pages.dev hides LAN IPs, resilient offline status.
-
-- **v7.3** — Never-fail unlimited context + a full Discord bot. **Unlimited context (Auto):** long chats are auto-compacted with rolling summaries — when a restored/refreshed context exceeds `CONTEXT_BUDGET` (default 320 000 chars), the oldest messages are folded into a summary via a hidden ChatGPT turn and only the bounded tail is fed back, so a chat can grow forever without ever hitting "message too long"; hidden prompt turns (seeds, memory feeds, summary prompts) are now stripped from transcripts generically, and a failed submit self-heals once by reopening a fresh compacted page and retrying. **Discord bot (`discord/`):** a complete free bot in one editable file — `/chat` + `/ask` through the gateway, per-user sessions, personas and `/setprompt`, **voice chat** (Vosk local speech-to-text + Edge TTS spoken replies), **`/auto-mod`** (custom per-server policy, warn/delete/timeout, report channel, DM warnings, rate-limited), **`/verify`** one-time-code role gating, prefix commands (`!chat`, `!voice join`, …), renameable via `botName`. Its own `package.json`, `config.example.json`, `personas.json`, and README, plus a `Run-bot.bat` launcher. New **`docs/ide-cli.md`** guide: ready-made configs for aichat, `llm`, aider, LiteLLM, opencode, VS Code Continue, Cline/Roo Code, Zed, Neovim and Obsidian. 59 tests green.
-
-- **v7.2** — The API is a built-in feature. **In-app API panel** (arrow icon, top-right corner): shows your base URL + auth headers, a live "Send test" that streams a real `/v1/chat/completions` request, and copy-ready `curl` examples — point any app at this server without reading the docs. **`GET /v1/models`** added for clients that auto-discover models. **Security fix:** the `/v1` OpenAI endpoints were accidentally left open when `AUTH_TOKEN` was set (only `/api` was guarded) — auth is now shared, and `/v1` gets its own rate limiter mounted before the route (the old one was dead code after the route). `/api/status` reports `authRequired`. 54 tests green.
-
-- **v7.1** — Voice that actually works + cancel & limits. **Spoken replies:** server-side TTS endpoint (`/api/tts`) streaming Microsoft Edge neural voices — enable "Speak replies" in Settings and ChatGPT's answers are read aloud (Aria — the same voice ChatGPT uses), or press Play on any reply; no API keys. **Mic fixed:** browsers only allow the mic on secure pages, so voice input silently failed over plain LAN HTTP — the server now has an optional HTTPS mode (`HTTPS=1` / run.bat wizard) with an auto-generated self-signed certificate that is auto-trusted in the Windows user store; the mic enables itself on https/localhost and explains itself otherwise. **Cancelling:** `/api/stop` now cancels your queued job too (with a clean "Stopped." state instead of an error), is properly scoped per user, and no longer kills another user's running generation. **Message cap:** research showed ChatGPT guest mode has no separate per-message cap — the real ceiling is the model context (~128k tokens ≈ 500k characters), so the default `MAX_PROMPT` is now 500k characters (was 5 MB), enforced in the web UI, `/api/chat` and the OpenAI API with clear errors, and configurable via `MAX_PROMPT`. **Update check** now shows live status (checking / up-to-date / failed + "Check again") and the settings panel has a manual "Check for updates". 51 tests green.
-
-- **v7** — Resilience & hardening round. **Driver self-healing:** the driver now re-tests its page selectors on every send, falls back to heuristic patterns, and caches the working ones to `selectors.json` — ChatGPT markup changes no longer need code fixes; every step of the send path (fill → enable → click → verify) uses the healed selectors. **Multi-user accounts:** when `AUTH_TOKEN` is set, the UI shows a login screen — create accounts (scrypt-hashed in `users.json`), log in from any device, and chats follow your account, not your browser. **Security per review:** removed the `?token=` query auth and the `GET /api/chat?prompt=` endpoint, per-client tokens (`/api/register`/`/api/login`), `/api/stop` scoped to the job owner, `/api/reset-session`/`/api/update`/`/api/restart` master-token-only, `HOST` env for this-PC-only binding, per-client rate limits + queue-depth cap, login throttling, optional at-rest AES-256-GCM encryption via `ENCRYPT_KEY`, `clients.json`/`users.json`/`selectors.json` git-ignored. **OpenAI-compatible API:** `POST /v1/chat/completions` (stream + non-stream, session continuity via `user`). **UI:** boot screen with logo light-fill + progress %, update banner with one-click update/restart, voice input (mic), mobile drawer sidebar, removed the flaky in-tab preview iframe (Run/Open now opens the preview in a new tab), fixed "clicking a chat doesn't open it" (active-chat load guard). **`run.bat` wizard** writes an editable `web.env` (port, host, password, signup, headed, timeout, encryption). 47 tests green.
-
-- **v6** — Big messages fixed: the driver now **verifies the composer accepted the text** (read-back check with retries) and **waits for the send button to become enabled** before clicking — if ChatGPT's page rejects a huge story, you get an immediate clear error instead of a 3-minute silent wait that ended in "Timed out waiting for a response"; **huge replies stream live** — buffers over 60 KB throttle rendering and switch to a cheap plain-text append mode past 120 KB so the tab never freezes on the thinking dots; defaults bumped so slow starts work: driver `TIMEOUT` 300 000 ms and the client idle watchdog 5 minutes; 1 MB story covered by a new driver test (34 tests total).
-
-- **v5** — Testing round + fixes: **offline test suite** (`npm test`) — 30+ tests in three suites that run against a mock ChatGPT page with no account or network access: driver suite (composer fill, streaming deltas, history, multi-turn, oversized messages, multi-chat isolation), server suite (every API endpoint incl. SSE end-to-end, persistence, privacy), UI suite (headless browser exercising the real interface). Bugs found & fixed: consecutive identical replies timed out (fresh assistant element detection); tapping "new chat" then immediately sending erased the visible message (chat-id is now emitted as the first SSE event and new-chat no longer steals the view mid-send); lazy `HOME_URL` (was captured at module load, breaking env overrides for tests). New features: **chat export** (download any chat as `.md` from the sidebar), **optional `AUTH_TOKEN`** (API password; the UI prompts once and remembers it), `npm test` script.
-
-- **v4** — No more invisible hangs: server-side **job watchdog** force-fails any request that runs past its deadline (returns a clear timeout error and stops the browser generation), each job now has a hard time budget so the queue can never wedge; hardened SSE writer (a dead connection can no longer crash a job); **client-side idle watchdog** — if the stream goes silent for 2.5 minutes the UI surfaces an error instead of spinning forever; huge messages protected end-to-end (composer fill now uses the React-native value setter + send verification with an Enter-key fallback, plus a friendly error past 5 MB, while the express body limit stays at 20 MB); memory context feeds are capped (20 KB per message / 200 KB total) so mega-chats can't stall the model; replies larger than 400 KB render as plain text instead of freezing the tab on markdown render.
-
-- **v3** — Code tab polish: animated tabs (sliding underline, badge pop-in), icon buttons with hover/press animations, filename chip next to the version picker, pulsing Auto-sync badge, floating artwork in the preview empty state, and a re-render flash on Run.
-
-- **v2** — Chat management & privacy: rename/delete chats, per-browser client isolation (`X-Client-Id`), official logo background, code previews with live iframe + per-block Preview/Download, `start.bat` stale-port cleanup, server auto-open browser (LAN URL), renamed to **ChatGPT Gateway**.
-
-- **v1** — Initial release: Playwright-driven ChatGPT, SSE streaming, full in-session memory, web search via the built-in ChatGPT UI, markdown UI, LAN sharing, queue, persistent profile. Plus: multiple chats with independent per-chat context (each chat keeps its own browser tab and memory); chat sidebar; transcripts auto-saved to `chats.json` (also during long replies, so closing the server/`start.bat` loses nothing); chats restored in the UI after restart; cross-restart model memory — the whole saved transcript is re-fed into the model as hidden context after a restart (also hidden from the transcript); Settings cog with theme, server info, session reset (clear cookies), and a configurable **system prompt** applied per chat (hidden from transcript); per-reply **Download** buttons; clipboard fallback for non-secure (LAN) pages; fixed code-highlighting (highlight.js browser build, no more CDN); streaming cursor now appears only after the thinking dots; model ownership disclaimer in the UI; `start.bat` auto-kills stale port-3000 processes; server auto-opens the browser to the LAN URL; renamed to **ChatGPT Gateway**.
+This project is provided as-is, with no warranty and no affiliation with any model or website vendor.

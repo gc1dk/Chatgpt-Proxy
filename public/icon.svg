@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="AI Gateway">
+  <defs>
+    <linearGradient id="ring" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#a78bfa"/>
+      <stop offset="55%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#10a37f"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="38%" r="68%">
+      <stop offset="0%" stop-color="#173247"/>
+      <stop offset="60%" stop-color="#0c1520"/>
+      <stop offset="100%" stop-color="#080c12"/>
+    </radialGradient>
+    <filter id="soft" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="#080c12"/>
+  <rect x="18" y="18" width="476" height="476" rx="100" fill="url(#glow)" stroke="rgba(148,163,184,.18)" stroke-width="2"/>
+  <circle cx="256" cy="256" r="154" fill="none" stroke="url(#ring)" stroke-width="3" opacity=".28" stroke-dasharray="12 18"/>
+  <path d="M256 104l34 93 93 34-93 34-34 93-34-93-93-34 93-34 34-93z" fill="url(#ring)" opacity=".22" filter="url(#soft)"/>
+  <path d="M256 104l34 93 93 34-93 34-34 93-34-93-93-34 93-34 34-93z" fill="url(#ring)"/>
+  <path d="M358 326l13 36 36 13-36 13-13 36-13-36-36-13 36-13 13-36z" fill="#e9fbff" opacity=".92"/>
+  <circle cx="160" cy="338" r="9" fill="none" stroke="#22d3ee" stroke-width="5" opacity=".8"/>
+  <path d="M140 390h68" stroke="rgba(148,163,184,.35)" stroke-width="8" stroke-linecap="round"/>
+</svg>

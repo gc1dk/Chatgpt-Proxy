@@ -1,0 +1,27 @@
+# AI Gateway behind a host-installed Caddy (bare-metal systemd install).
+# Replace gateway.example.com with your DNS name, then:
+#   sudo cp vps/Caddyfile.host /etc/caddy/Caddyfile
+#   sudo systemctl reload caddy
+
+gateway.example.com {
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1
+		transport http {
+			read_timeout 660s
+			write_timeout 660s
+		}
+	}
+
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

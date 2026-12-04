@@ -1,0 +1,44 @@
+[Unit]
+Description=AI Gateway (keyless browser-driven chat + API)
+Documentation=file:/opt/ai-gateway/vps/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=aigw
+Group=aigw
+WorkingDirectory=/opt/ai-gateway
+
+EnvironmentFile=/etc/ai-gateway.env
+Environment=NODE_ENV=production
+Environment=HOME=/var/lib/ai-gateway
+Environment=XDG_CACHE_HOME=/var/lib/ai-gateway/.cache
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/ai-gateway/.playwright
+
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=20
+
+# State: browser profile, chats, settings, usage, caches.
+StateDirectory=ai-gateway
+StateDirectoryMode=0700
+ReadWritePaths=/var/lib/ai-gateway
+UMask=0077
+
+# Hardening. If Chromium cannot launch on an unusual kernel, see
+# vps/README.md and try NO_SANDBOX=1 in /etc/ai-gateway.env.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
